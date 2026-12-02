@@ -219,5 +219,7 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 .Rproj.user
+.Rhistory
 LiftOverZ.Rproj
+data
 

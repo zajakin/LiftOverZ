@@ -5,6 +5,7 @@ import glob
 import json
 import gzip
 import zlib
+import hashlib
 import heapq
 import queue
 import struct
@@ -35,7 +36,7 @@ except ImportError:
 
 CHAIN_DOWNLOAD_URL = "https://hgdownload.soe.ucsc.edu/goldenPath"
 
-__version__ = "1.0.2"
+__version__ = "1.0.3"
 
 
 def detect_system_language():
@@ -405,7 +406,8 @@ def detect_format(filename):
     if name.endswith('.maf'): return 'maf'
     return None
 
-def suggest_output_path(filename):
+def _split_genomic_ext(filename):
+    """'x.vcf.gz' -> ('x', '.vcf.gz'): расширение формата вместе со сжатием."""
     name, comp = filename, ''
     for suf in ('.gz', '.bgz'):
         if name.lower().endswith(suf):
@@ -413,7 +415,11 @@ def suggest_output_path(filename):
             name = name[:-len(suf)]
             break
     base, ext = os.path.splitext(name)
-    return f"{base}_lifted{ext}{comp}"
+    return base, ext + comp
+
+def suggest_output_path(filename):
+    base, ext = _split_genomic_ext(filename)
+    return f"{base}_lifted{ext}"
 
 def parse_dnd_path(root, event_data):
     try:
@@ -433,6 +439,302 @@ def find_preset_chain(filename):
         if os.path.isfile(candidate):
             return candidate
     return None
+
+
+# ---------------------------------------------------------------------------
+# Митохондрия человека: встроенные референсы и определение варианта мтДНК во входном файле
+# ---------------------------------------------------------------------------
+# Под одним и тем же именем «chrM» в файлах встречаются разные последовательности:
+#   rCRS   NC_012920.1, 16 569 п.н. — hg38 chrM, hg19 chrMT, GRCh37/GRCh38 MT; 3107N — заглушка,
+#          сохраняющая старую нумерацию (Andrews et al. 1999);
+#   Yoruba NC_001807.4, 16 571 п.н. — UCSC hg18/hg19 chrM: три вставки (309.1C, 315.1C, 16193.1C),
+#          нет 3107N, 38 замен относительно rCRS;
+#   CHM13  CP068254.1,  16 569 п.н. — hs1 chrM: кольцо «разрезано» у позиции 577 rCRS, вставка 315.1C,
+#          нет 3107N, одна замена (10208).
+# Последовательности лежат в chains/chrM_references.fa.gz (≈9 КБ). Ниже — соответствие позиций каждой
+# из них позициям rCRS: (начало в варианте, начало в rCRS, длина блока), 0-based.
+#   Yoruba — таблица MITOMAP «Yoruban to rCRS Conversion», метод 2 (вставки на 3'-конце гомополимеров,
+#            как в филогенетической нотации); в отличие от официальной цепочки UCSC hg19ToHg38, где
+#            14 позиций rCRS (150, 263, 11719, 15326, 16183, ...) не переносятся, теряется только 3107.
+#   CHM13  — глобальное выравнивание с той же нотацией (315.1C); совпадает с UCSC hg38ToHs1 везде,
+#            кроме C-тракта 311-315 (там UCSC ставит вставку на 310.1), и покрывает D-петлю 1-576,
+#            которой в цепочке UCSC нет.
+MITO_REF_FILE = "chrM_references.fa.gz"
+MITO_VARIANTS = {   # вариант: (accession, длина, md5 последовательности в верхнем регистре)
+    'rCRS': ('NC_012920.1', 16569, 'c68f52674c9fb33aef52dcf399755519'),
+    'Yoruba': ('NC_001807.4', 16571, 'd2ed829b8a1628d16cbeee88e88e39eb'),
+    'CHM13': ('CP068254.1', 16569, 'ec493a132ac4823aa696e37109f64972'),
+}
+MITO_TO_RCRS = {
+    'rCRS': ((0, 0, 16569),),
+    'Yoruba': ((0, 0, 309), (310, 309, 6), (317, 315, 2791), (3108, 3107, 13086), (16195, 16193, 376)),
+    'CHM13': ((0, 576, 2530), (2530, 3107, 13462), (15992, 0, 315), (16308, 315, 261)),
+}
+# Какие варианты мтДНК встречаются в сборке и как они называются в UCSC
+MITO_ASSEMBLIES = {
+    'hg18': {'Yoruba': 'chrM'},
+    'hg19': {'Yoruba': 'chrM', 'rCRS': 'chrMT'},
+    'hg38': {'rCRS': 'chrM'},
+    'hs1': {'CHM13': 'chrM'},
+}
+_MITO_ASSEMBLY_ALIASES = {
+    'ncbi36': 'hg18', 'grch37': 'hg19', 'b37': 'hg19', 'hs37d5': 'hg19', 'grch38': 'hg38',
+    'chm13': 'hs1', 'chm13v2': 'hs1', 'chm13v2.0': 'hs1',
+}
+# hg19ToHg38.over.chain.gz (UCSC), GRCh37_to_GRCh38.chain.gz (Ensembl), hg38-chm13v2.over.chain.gz (T2T)
+_CHAIN_NAME_RE = re.compile(r'^(.+?)(?:To(?=[A-Z0-9])|_to_|-to-|-)(.+?)(?:\.over)?\.chain(?:\.gz)?$')
+MITO_MIN_FIT = 0.8   # меньшая доля совпавших REF-аллелей — повод предупредить о неподходящем chain-файле
+
+
+def mito_assemblies_from_chain(chain_file):
+    """('hg19', 'hg38') по имени chain-файла; None, если митохондрии сборок не известны."""
+    if not chain_file:
+        return None
+    m = _CHAIN_NAME_RE.match(os.path.basename(str(chain_file)))
+    if not m:
+        return None
+    pair = []
+    for raw in m.groups():
+        name = raw.lower()
+        name = _MITO_ASSEMBLY_ALIASES.get(name, name)
+        if name not in MITO_ASSEMBLIES:
+            return None
+        pair.append(name)
+    return tuple(pair)
+
+
+@functools.lru_cache(maxsize=1)
+def load_mito_references():
+    """{вариант: последовательность} из встроенного файла; None, если он недоступен или повреждён."""
+    path = find_preset_chain(MITO_REF_FILE)
+    if not path:
+        return None
+    seqs, name, chunks = {}, None, []
+    try:
+        with gzip.open(path, 'rt', encoding='ascii') as f:
+            for line in f:
+                line = line.strip()
+                if line.startswith('>'):
+                    if name:
+                        seqs[name] = ''.join(chunks).upper()
+                    name, chunks = line[1:].split()[0], []
+                elif line:
+                    chunks.append(line)
+        if name:
+            seqs[name] = ''.join(chunks).upper()
+    except (OSError, EOFError, ValueError, IndexError):
+        return None
+    for variant, (_acc, length, digest) in MITO_VARIANTS.items():
+        seq = seqs.get(variant)
+        if seq is None or len(seq) != length or hashlib.md5(seq.encode('ascii')).hexdigest() != digest:
+            return None
+    return {variant: seqs[variant] for variant in MITO_VARIANTS}
+
+
+@functools.lru_cache(maxsize=None)
+def _mito_position_map(src, dst):
+    """Позиция в src (0-based) -> позиция в dst или -1 (через rCRS); None, если варианты совпадают."""
+    if src == dst:
+        return None
+    to_rcrs = [-1] * MITO_VARIANTS[src][1]
+    for v0, r0, size in MITO_TO_RCRS[src]:
+        to_rcrs[v0:v0 + size] = range(r0, r0 + size)
+    from_rcrs = [-1] * MITO_VARIANTS['rCRS'][1]
+    for v0, r0, size in MITO_TO_RCRS[dst]:
+        from_rcrs[r0:r0 + size] = range(v0, v0 + size)
+    return tuple(from_rcrs[r] if r >= 0 else -1 for r in to_rcrs)
+
+
+def identify_mito_sequence(seq, refs):
+    """Встроенный вариант, совпадающий с последовательностью (N не учитываются, допускается ≤0,2 % замен)."""
+    seq = str(seq).upper()
+    for variant, ref in refs.items():
+        if len(ref) != len(seq):
+            continue
+        if seq == ref:
+            return variant
+        allowed, mismatches = len(ref) // 500, 0
+        for a, b in zip(seq, ref):
+            if a != b and a != 'N' and b != 'N':
+                mismatches += 1
+                if mismatches > allowed:
+                    break
+        else:
+            return variant
+    return None
+
+
+def _mito_variant_by_accession(name):
+    base = str(name).split('.')[0].upper()
+    for variant, (accession, _length, _digest) in MITO_VARIANTS.items():
+        if accession.split('.')[0] == base:
+            return variant
+    return None
+
+
+class MitoResolver:
+    """Перенос митохондриальных координат по встроенным выравниваниям вместо chain-файла.
+
+    Вариант мтДНК (rCRS / Yoruba / CHM13) определяется отдельно для каждого имени контига во входном
+    файле: по REF-аллелям (VCF, gVCF, MAF); без них — по accession из карты хромосом, по длине
+    контига в заголовке или по имени (в hg19 chrM — Yoruba, chrMT/MT — rCRS). Целевой вариант —
+    тот, что есть в целевой FASTA, а без неё — по тому же правилу имён для целевой сборки.
+    """
+
+    def __init__(self, src_asm, tgt_asm, refs, fasta_variants, log, t):
+        self.src_asm, self.tgt_asm = src_asm, tgt_asm
+        self.refs = refs
+        self.fasta_variants = fasta_variants   # None — без FASTA, иначе {вариант: имя контига в FASTA}
+        self.log, self.t = log, t
+        self.hints = {}            # контиг -> (вариант, длина из заголовка)
+        self.checked = {}          # контиг -> число проверенных REF-аллелей
+        self.matches = {}          # контиг -> {вариант: совпадений}
+        self.plans = {}            # контиг -> (исходный вариант, целевой вариант, целевой контиг)
+        self.contig_lengths = {}   # целевой контиг -> длина
+
+    @classmethod
+    def create(cls, chain_file, fasta_obj, log, t):
+        assemblies = mito_assemblies_from_chain(chain_file)
+        if assemblies is None:
+            return None
+        refs = load_mito_references()
+        if refs is None:
+            return None
+        fasta_variants = None
+        if fasta_obj is not None:
+            fasta_variants = {}
+            for name, variant in cls._fasta_mito_contigs(fasta_obj, refs):
+                if variant is None:
+                    log(t("log_mt_fasta_unknown", chrom=name))
+                    return None
+                fasta_variants.setdefault(variant, name)
+        return cls(assemblies[0], assemblies[1], refs, fasta_variants, log, t)
+
+    @staticmethod
+    def _fasta_mito_contigs(fasta_obj, refs):
+        try:
+            names = [str(n) for n in fasta_obj.keys()]
+        except Exception:
+            return []
+        found = []
+        for name in names:
+            if not _mt_kind(name):
+                continue
+            try:
+                record = fasta_obj[name]
+                seq = str(record[0:len(record)])
+            except Exception:
+                continue
+            found.append((name, identify_mito_sequence(seq, refs)))
+        return found
+
+    @staticmethod
+    def _variant_by_name(assembly, name):
+        variants = MITO_ASSEMBLIES[assembly]
+        if len(variants) == 1:
+            return next(iter(variants))
+        low = str(name).lower()
+        for variant, ucsc_name in variants.items():
+            if ucsc_name.lower() == low:
+                return variant
+        return 'rCRS' if 'rCRS' in variants else next(iter(variants))   # MT / M — стиль Ensembl/NCBI
+
+    @staticmethod
+    def _label(variant):
+        return f"{variant} ({MITO_VARIANTS[variant][0]})"
+
+    def observe(self, key, pos1, ref):
+        """Учитывает REF-аллель записи: какие из встроенных последовательностей с ним совпадают."""
+        ref = str(ref).upper()
+        if not ref or ref.strip('ACGT') or pos1 < 1:
+            return
+        self.checked[key] = self.checked.get(key, 0) + 1
+        hits = self.matches.setdefault(key, {})
+        start = pos1 - 1
+        for variant, seq in self.refs.items():
+            if seq[start:start + len(ref)] == ref:
+                hits[variant] = hits.get(variant, 0) + 1
+
+    def hint_length(self, key, length):
+        variants = [v for v in MITO_ASSEMBLIES[self.src_asm] if MITO_VARIANTS[v][1] == length]
+        if len(variants) == 1:
+            self.hints.setdefault(key, (variants[0], length))
+
+    def lift(self, key, name, pos0):
+        plan = self.plans.get(key)
+        if plan is None:
+            plan = self.plans[key] = self._resolve(key, name)
+        source, target, contig = plan
+        if not 0 <= pos0 < MITO_VARIANTS[source][1]:
+            return None
+        mapping = _mito_position_map(source, target)
+        pos = pos0 if mapping is None else mapping[pos0]
+        return (contig, pos, '+') if pos >= 0 else None
+
+    def _resolve(self, key, name):
+        t = self.t
+        candidates = list(MITO_ASSEMBLIES[self.src_asm])
+        choice = self._variant_by_name(self.src_asm, name)
+        basis = t("mt_basis_name")
+        by_accession = _mito_variant_by_accession(key)
+        if by_accession:
+            choice, basis = by_accession, str(key)
+            if by_accession not in candidates:
+                candidates.append(by_accession)
+        elif key in self.hints:
+            choice, length = self.hints[key]
+            basis = t("mt_basis_header", length=length)
+
+        checked = self.checked.get(key, 0)
+        if checked:
+            hits = self.matches.get(key, {})
+            best = max(candidates, key=lambda v: (hits.get(v, 0), v == choice))
+            if hits.get(best, 0) > hits.get(choice, 0):
+                choice = best
+            stats = ", ".join(f"{v} {hits.get(v, 0)}/{checked}"
+                              for v in sorted(candidates, key=lambda v: -hits.get(v, 0)))
+            basis = "REF: " + stats
+            if hits.get(choice, 0) < MITO_MIN_FIT * checked:
+                self.log(t("log_mt_poor_fit", chrom=key, stats=stats))
+
+        target, contig = self._target(name, choice)
+        self.contig_lengths[contig] = MITO_VARIANTS[target][1]
+        self.log(t("log_mt_plan", chrom=key, source=self._label(choice), basis=basis,
+                   target=self._label(target)))
+        return choice, target, contig
+
+    def _target(self, name, source):
+        variants = MITO_ASSEMBLIES[self.tgt_asm]
+        preferred = self._variant_by_name(self.tgt_asm, name)
+        if self.fasta_variants:   # берём мтДНК, которая действительно есть в целевой FASTA
+            for variant in (preferred, source, *MITO_VARIANTS):
+                if variant in self.fasta_variants:
+                    return variant, self.fasta_variants[variant]
+        return preferred, variants[preferred]
+
+
+class _DeferredLines:
+    """Строки, отложенные до конца прохода (на диске: записи многовыборочного VCF бывают очень длинными)."""
+
+    def __init__(self):
+        self._f = None
+
+    def add(self, line):
+        if self._f is None:
+            self._f = tempfile.TemporaryFile('w+', encoding='utf-8', newline='\n')
+        self._f.write(line if line.endswith('\n') else line + '\n')
+
+    def lines(self):
+        if self._f is None:
+            return
+        self._f.seek(0)
+        yield from self._f
+
+    def close(self):
+        if self._f is not None:
+            self._f.close()
+            self._f = None
+
 
 class ExternalSorter:
     def __init__(self, max_bytes=96 * 1024 * 1024):
@@ -549,6 +851,8 @@ class I18nManager:
         return text
 
 Lifted = namedtuple('Lifted', 'chrom start0 end0 strand exact')
+_CONTIG_ID_RE = re.compile(r'[<,]ID=([^,>]+)')
+_CONTIG_LEN_RE = re.compile(r'[<,]length=(\d+)')
 END_RE = re.compile(r'(?:^|;)END=(\d+)(?=;|$)')
 END_SUB = re.compile(r'((?:^|;)END=)\d+(?=;|$)')
 MAF_ALLELE_COLUMNS = ('Reference_Allele', 'Tumor_Seq_Allele1', 'Tumor_Seq_Allele2',
@@ -571,6 +875,8 @@ class LiftOverEngine:
         self.protected_paths = list(protected_paths or [])
         self.f_unm = None
         self.f_rej = None
+        self.mito = None          # MitoResolver на время run(); None — митохондрия только по chain-файлу
+        self._mt_out_len = {}     # выходное имя митохондриального контига -> длина (для ##contig)
         self._reset_stats()
 
     def _reset_stats(self):
@@ -586,6 +892,8 @@ class LiftOverEngine:
     def _lift_coord(self, chrom, pos_0):
         if pos_0 < 0: return None
         source_chrom = self.cmap.get(chrom, chrom)
+        if self.mito is not None and _mt_kind(source_chrom):
+            return self.mito.lift(chrom, chrom if _mt_kind(chrom) else source_chrom, pos_0)
         candidates = [source_chrom]
         if self.auto_chr:
             if _mt_kind(source_chrom):
@@ -676,6 +984,11 @@ class LiftOverEngine:
             else:
                 self.target_lengths = read_chain_target_sizes(self.chain_file) if self.chain_file else {}
 
+        # Митохондрия: вариант мтДНК определяется по самим данным (см. MitoResolver);
+        # с выключенным автосопоставлением имён — только по chain-файлу, как раньше
+        self.mito = MitoResolver.create(self.chain_file, self.fasta, self.log, self.t) if self.auto_chr else None
+        self._mt_out_len = {}
+
         unm_file = out_file + ".unmapped" if self.save_unm else None
         rej_file = (out_file + ".rejected.vcf") if cmd_type in ('vcf', 'gvcf') else (out_file + ".rejected")
         if not self.strict: rej_file = None
@@ -708,14 +1021,47 @@ class LiftOverEngine:
         if rej_file and self.rejected == 0 and os.path.exists(rej_file): os.remove(rej_file)
         return self.stats
 
+    def _mito_hint(self, name, length):
+        """Длина митохондриального контига из заголовка входного файла (##contig, ##sequence-region)."""
+        if self.mito is not None and _mt_kind(self.cmap.get(name, name)):
+            self.mito.hint_length(name, length)
+
+    def _defer_mito(self, deferred, line, parts, chr_idx, pos_idx, ref_idx):
+        """Откладывает запись митохондрии до конца файла, а её REF-аллель учитывает при выборе варианта мтДНК."""
+        if self.mito is None or len(parts) <= chr_idx:
+            return False
+        name = parts[chr_idx]
+        if not _mt_kind(self.cmap.get(name, name)):
+            return False
+        deferred.add(line)
+        if ref_idx is not None and len(parts) > max(pos_idx, ref_idx):
+            try:
+                self.mito.observe(name, int(parts[pos_idx]), parts[ref_idx])
+            except ValueError:
+                pass
+        return True
+
     def _run_vcf(self, f_in, f_out):
-        sorter = ExternalSorter()
+        sorter, deferred = ExternalSorter(), _DeferredLines()
         header, chrom_line, seen = [], None, set()
+
+        def convert(line):
+            rec = self._convert_vcf_record(line)
+            if rec:
+                chrom, pos, out_line = rec
+                seen.add(chrom)
+                sorter.add(chrom, pos, pos, out_line)
+                self.mapped += 1
+
         try:
             for line in f_in:
                 if line.startswith('##'):
                     header.append(line if line.endswith('\n') else line + '\n')
                     if self.f_rej: self.f_rej.write(header[-1])
+                    if self.mito is not None and line.startswith('##contig='):
+                        cid, clen = _CONTIG_ID_RE.search(line), _CONTIG_LEN_RE.search(line)
+                        if cid and clen:
+                            self._mito_hint(cid.group(1), int(clen.group(1)))
                     continue
                 if line.startswith('#'):
                     chrom_line = line if line.endswith('\n') else line + '\n'
@@ -725,12 +1071,11 @@ class LiftOverEngine:
                     continue
                 if not line.strip(): continue
                 self._tick()
-                rec = self._convert_vcf_record(line)
-                if rec:
-                    chrom, pos, out_line = rec
-                    seen.add(chrom)
-                    sorter.add(chrom, pos, pos, out_line)
-                    self.mapped += 1
+                if self._defer_mito(deferred, line, line.rstrip('\r\n').split('\t', 5), 0, 1, 3):
+                    continue
+                convert(line)
+            for line in deferred.lines():   # митохондрия: вариант мтДНК уже выбран по всем REF-аллелям файла
+                convert(line)
 
             out_header = [
                 h for h in header
@@ -746,13 +1091,14 @@ class LiftOverEngine:
             chain_name = os.path.basename(self.chain_file) if self.chain_file else "unknown"
             out_header.append(f"##LiftOverZ_chain={chain_name}\n")
             for c in sorted(seen, key=chrom_sort_key):
-                length = lookup_length(self.target_lengths or {}, c)
+                length = self._mt_out_len.get(c) or lookup_length(self.target_lengths or {}, c)
                 out_header.append(f"##contig=<ID={c},length={length}>\n" if length else f"##contig=<ID={c}>\n")
             for h in out_header: f_out.write(h)
             if chrom_line: f_out.write(chrom_line)
             self._write_sorted(f_out, sorter)
         finally:
             sorter.close()
+            deferred.close()
 
     def _normalize_left_anchor(self, chrom, pos1, ref, alts):
         als = [ref] + alts
@@ -788,6 +1134,8 @@ class LiftOverEngine:
 
         neg = lifted.strand == '-'
         target_c = self._format_output_chrom(chrom, lifted.chrom, chrom in self.cmap)
+        if self.mito is not None and lifted.chrom in self.mito.contig_lengths:
+            self._mt_out_len[target_c] = self.mito.contig_lengths[lifted.chrom]
         new_pos = lifted.start0 + 1
         new_end = lifted.end0 + 1
         tags = []
@@ -929,6 +1277,10 @@ class LiftOverEngine:
                     continue
                 if line.startswith('#'):
                     header.append(line if line.endswith('\n') else line + '\n')
+                    if self.mito is not None and line.startswith('##sequence-region'):
+                        p = line.split()
+                        if len(p) >= 4 and p[3].isdigit():
+                            self._mito_hint(p[1], int(p[3]))
                     continue
                 if not line.strip(): continue
                 self._tick()
@@ -981,6 +1333,8 @@ class LiftOverEngine:
                 sline = line.strip()
                 if not sline: continue
                 if sline.startswith(('#', 'browser')):
+                    # сначала выводим уже накопленные данные, иначе строка окажется выше них
+                    flush()
                     f_out.write(sline + '\n')
                     continue
                 if sline.startswith('track'):
@@ -1031,10 +1385,18 @@ class LiftOverEngine:
             state['sorter'].close()
 
     def _run_maf(self, f_in, f_out):
-        sorter, header = ExternalSorter(), []
+        sorter, header, deferred = ExternalSorter(), [], _DeferredLines()
         chr_idx, start_idx, end_idx = 4, 5, 6
-        allele_idx = []
+        allele_idx, ref_idx = [], None
         header_line = None
+
+        def convert(line, parts):
+            rec = self._convert_maf_line(line, parts, chr_idx, start_idx, end_idx, allele_idx)
+            if rec:
+                c, s, e, out = rec
+                sorter.add(c, s, e, out)
+                self.mapped += 1
+
         try:
             for line in f_in:
                 if line.startswith('#'):
@@ -1047,19 +1409,21 @@ class LiftOverEngine:
                     if 'Chromosome' in parts: chr_idx = parts.index('Chromosome')
                     if 'Start_Position' in parts: start_idx = parts.index('Start_Position')
                     if 'End_Position' in parts: end_idx = parts.index('End_Position')
+                    if 'Reference_Allele' in parts: ref_idx = parts.index('Reference_Allele')
                     allele_idx = [parts.index(n) for n in MAF_ALLELE_COLUMNS if n in parts]
                     continue
                 self._tick()
-                rec = self._convert_maf_line(line, parts, chr_idx, start_idx, end_idx, allele_idx)
-                if rec:
-                    c, s, e, out = rec
-                    sorter.add(c, s, e, out)
-                    self.mapped += 1
+                if self._defer_mito(deferred, line, parts, chr_idx, start_idx, ref_idx):
+                    continue
+                convert(line, parts)
+            for line in deferred.lines():   # митохондрия: вариант мтДНК уже выбран по всем Reference_Allele
+                convert(line, line.rstrip('\r\n').split('\t'))
             f_out.writelines(header)
             if header_line: f_out.write(header_line)
             self._write_sorted(f_out, sorter)
         finally:
             sorter.close()
+            deferred.close()
 
     def _convert_maf_line(self, line, parts, chr_idx, start_idx, end_idx, allele_idx):
         if len(parts) <= max(chr_idx, start_idx, end_idx): return self._unmapped(line)
@@ -1440,8 +1804,7 @@ class LiftOverZApp:
         default_ext = ""
         inp = self.input_path.get()
         if inp:
-            _, ext = os.path.splitext(inp)
-            default_ext = ext
+            _, default_ext = _split_genomic_ext(inp)
 
         filename = filedialog.asksaveasfilename(
             title=self.i18n.t("dialog_save_result"),

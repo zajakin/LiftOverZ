@@ -2,6 +2,7 @@ import os
 import gzip
 import sys
 import shutil
+import hashlib
 import urllib.request
 
 # Ссылки для автоматической загрузки исходных chain-файлов с сервера UCSC
@@ -18,19 +19,32 @@ CHAIN_URLS = {
 }
 
 PATCHES = {
-    # 1. hg38 -> hg19: source tName=chrM (16,569 bp) maps to the legacy
-    #    target qName=chrM (16,571 bp). The custom shift is name-specific.
+    # 1. hg38 -> hg19: source tName=chrM (rCRS, 16,569 bp) maps to the legacy
+    #    target qName=chrM (Yoruba NC_001807, 16,571 bp). The custom shift is name-specific.
+    #    Блоки — таблица MITOMAP «Yoruban to rCRS Conversion», метод 2 (позиции Yoruba):
+    #      1-309 = rCRS; 310 — вставка (309.1C); 311-316 -> -1; 317 — вставка (315.1C);
+    #      318-3108 -> -2; 3107 rCRS (заглушка N) в Yoruba нет; 3109-16194 -> -1;
+    #      16195 — вставка (16193.1C); 16196-16571 -> -2.
+    #    Официальная цепочка UCSC кодирует замены разрывами «1 1» и теряет 14 позиций rCRS
+    #    (150, 195, 263, 310, 11719-11722, 15301, 15326, 16172, 16183, 16223 и 3107).
     "hg38ToHg19.over.chain.gz": (
         "chain 100000000 chrM 16569 + 0 16569 chrM 16571 + 0 16571 9000001\n"
-        "3106 0 2\n"
-        "13463\n"
+        "309 0 1\n"
+        "6 0 1\n"
+        "2791 1 0\n"
+        "13086 0 1\n"
+        "376\n"
     ),
 
     # 2. hg19 -> hg38: patch only the legacy source tName=chrM (16,571 bp).
+    #    Зеркальное отражение цепочки hg38 -> hg19 (dt и dq поменяны местами).
     "hg19ToHg38.over.chain.gz": (
         "chain 100000000 chrM 16571 + 0 16571 chrM 16569 + 0 16569 9000002\n"
-        "3106 2 0\n"
-        "13463\n"
+        "309 1 0\n"
+        "6 1 0\n"
+        "2791 0 1\n"
+        "13086 1 0\n"
+        "376\n"
     ),
 
     # --- МЫШЬ (NC_005089.1, длина 16299 п.н., тождественное совпадение 1-в-1) ---
@@ -55,6 +69,67 @@ EXTRA_PATCHES = {
         "16569\n"
     ],
 }
+
+
+# Встроенные последовательности мтДНК человека, по которым LiftOverZ определяет вариант митохондрии во
+# входном файле (liftover_gui.MITO_VARIANTS). Источник — NCBI nuccore; они совпадают с chrM.fa UCSC
+# hg38 (rCRS), hg19 (Yoruba) и hs1 (CHM13).
+MITO_REF_FILE = "chrM_references.fa.gz"
+MITO_REFERENCES = (   # имя, accession, длина, md5 (верхний регистр), описание
+    ("rCRS", "NC_012920.1", 16569, "c68f52674c9fb33aef52dcf399755519",
+     "Homo sapiens mitochondrion, revised Cambridge Reference Sequence (hg38 chrM, hg19 chrMT, GRCh37/GRCh38 MT)"),
+    ("Yoruba", "NC_001807.4", 16571, "d2ed829b8a1628d16cbeee88e88e39eb",
+     "Homo sapiens mitochondrion, Yoruba (UCSC hg18/hg19 chrM)"),
+    ("CHM13", "CP068254.1", 16569, "ec493a132ac4823aa696e37109f64972",
+     "Homo sapiens isolate CHM13 mitochondrion (T2T-CHM13v2.0 / UCSC hs1 chrM)"),
+)
+NCBI_EFETCH = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore&rettype=fasta&retmode=text&id="
+
+
+def _parse_fasta(text):
+    seqs, name, chunks = {}, None, []
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith(">"):
+            if name:
+                seqs[name] = "".join(chunks).upper()
+            name, chunks = line[1:].split()[0], []
+        elif line:
+            chunks.append(line)
+    if name:
+        seqs[name] = "".join(chunks).upper()
+    return seqs
+
+
+def ensure_mito_references(chains_dir):
+    """Проверяет встроенный файл мтДНК; если его нет — скачивает последовательности из NCBI и собирает его."""
+    path = os.path.join(chains_dir, MITO_REF_FILE)
+    if os.path.isfile(path):
+        with gzip.open(path, "rt", encoding="ascii") as f:
+            seqs = _parse_fasta(f.read())
+        by_name = {name: seqs.get(name) for name, *_ in MITO_REFERENCES}
+        downloaded = False
+    else:
+        print(f"[СКАЧИВАНИЕ] Загрузка {MITO_REF_FILE} из NCBI...")
+        url = NCBI_EFETCH + ",".join(acc for _, acc, *_ in MITO_REFERENCES)
+        req = urllib.request.Request(url, headers={"User-Agent": "LiftOverZ-build"})
+        with urllib.request.urlopen(req, timeout=60) as response:
+            seqs = _parse_fasta(response.read().decode("ascii"))
+        by_name = {name: seqs.get(acc) for name, acc, *_ in MITO_REFERENCES}
+        downloaded = True
+    for name, acc, length, digest, _desc in MITO_REFERENCES:
+        seq = by_name.get(name)
+        if seq is None or len(seq) != length or hashlib.md5(seq.encode("ascii")).hexdigest() != digest:
+            raise ValueError(f"последовательность {name} ({acc}) отсутствует или не совпадает с эталоном")
+    if downloaded:
+        tmp_path = path + ".tmp"
+        with open(tmp_path, "wb") as raw, gzip.GzipFile(fileobj=raw, mode="wb", mtime=0, filename="") as gz:
+            for name, acc, _length, _digest, desc in MITO_REFERENCES:
+                seq = by_name[name]
+                gz.write(f">{name} {acc} {desc}\n".encode("ascii"))
+                gz.write("".join(seq[i:i + 70] + "\n" for i in range(0, len(seq), 70)).encode("ascii"))
+        os.replace(tmp_path, path)
+    return path
 
 
 def _verify_gzip(path):
@@ -249,6 +324,13 @@ def main():
         except Exception as e:
             print(f"[ОШИБКА] Не удалось обработать {filename}: {e}")
             failed.append(filename)
+
+    try:
+        ensure_mito_references(chains_dir)
+        print(f"[УСПЕХ]  {MITO_REF_FILE}: последовательности мтДНК (rCRS, Yoruba, CHM13) проверены")
+    except Exception as e:
+        print(f"[ОШИБКА] {MITO_REF_FILE}: {e}")
+        failed.append(MITO_REF_FILE)
 
     print("-" * 50)
     if failed:

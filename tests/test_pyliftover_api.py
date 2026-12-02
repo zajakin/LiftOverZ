@@ -28,7 +28,8 @@ if HAVE_REAL:
     spec.loader.exec_module(app)
 
 CHAIN = (
-    "chain 100000000 chrM 16571 + 0 16571 chrM 16569 + 0 16569 1\n3106 2 0\n13463\n\n"
+    "chain 100000000 chrM 16571 + 0 16571 chrM 16569 + 0 16569 1\n"
+    "309 1 0\n6 1 0\n2791 0 1\n13086 1 0\n376\n\n"
     "chain 100000001 chrMT 16569 + 0 16569 chrM 16569 + 0 16569 2\n16569\n\n"
     "chain 1000 chr1 1000 + 0 1000 chr1 1002 + 0 1002 3\n500 0 2\n500\n\n"
 )
@@ -62,8 +63,10 @@ class RealPyliftoverApiTests(unittest.TestCase):
     def test_mito_routing_with_real_chain(self):
         engine = app.LiftOverEngine(self.lo, None, {}, True, False, lambda m: None,
                                     lambda key, **kw: key, chain_file=str(self.chain))
-        # legacy hg19 chrM: shifted by -2 (3998) when moving to hg38 (16569)
-        self.assertEqual(engine._lift_coord("chrM", 4000)[:2], ("chrM", 3998))
+        # legacy hg19 chrM: shifted by -1 between 3108 and 16182 (hg38 numbering)
+        self.assertEqual(engine._lift_coord("chrM", 4000)[:2], ("chrM", 3999))
+        # ... and by -2 between hg38 311 and 3106
+        self.assertEqual(engine._lift_coord("chrM", 1000)[:2], ("chrM", 998))
         # unprefixed MT is rCRS: routed to the chrMT identity chain, no shift
         self.assertEqual(engine._lift_coord("MT", 4000)[:2], ("chrM", 4000))
 

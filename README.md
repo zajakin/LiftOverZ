@@ -32,7 +32,8 @@ It requires **no installation**, runs as a single portable executable, includes 
   * Linux x86_64 (`LiftOverZ-linux`)
   * macOS Apple Silicon M1/M2/M3/M4 (`LiftOverZ-macos-arm64`)
   * macOS Intel x86_64 (`LiftOverZ-macos-intel`)
-* **Pre-bundled & Selected Chain Fixes:** Popular human and mouse assembly chains are embedded directly into the binary. `patch_chains.py` downloads missing UCSC chains, validates the files, and patches by both source-contig name and length. It treats legacy hg19 `chrM` separately from current hg19 `chrMT`; the latter gets a direct rCRS identity map to hg38 `chrM`. Human chains involving hs1 keep their official mitochondrial alignment rather than receiving an unverified synthetic identity map.
+* **Pre-bundled & Selected Chain Fixes:** Popular human and mouse assembly chains are embedded directly into the binary. `patch_chains.py` downloads missing UCSC chains, validates the files, and patches by both source-contig name and length. It treats legacy hg19 `chrM` (mapped per the MITOMAP Yoruba-to-rCRS table) separately from current hg19 `chrMT`; the latter gets a direct rCRS identity map to hg38 `chrM`. Human chains involving hs1 keep their official mitochondrial alignment rather than receiving an unverified synthetic identity map.
+* **Mitochondrial Reference Recognition:** The three human mitochondrial sequences (rCRS, Yoruba, CHM13) are bundled, so the sequence an input file actually uses is recognised from its `REF` alleles (or header/name) instead of being guessed from the contig name, and its coordinates are translated with a MITOMAP-consistent alignment.
 * **Link to the UCSC Chain Catalog:** Need another assembly pair? The GUI contains a link to <https://hgdownload.soe.ucsc.edu/goldenPath> (chains live in `<assembly>/liftOver/`, e.g. `hg19/liftOver/hg19ToHg38.over.chain.gz`). Download the file and drop it onto the chain field, or use **Browse...**.
 * **Chromosome Naming & Header Integrity:** Preserves chromosome prefix style for ordinary contigs (e.g. `1` versus `chr1`). If the input uses Ensembl/NCBI-styled mitochondria (`MT`, `M`), that exact style is preserved in the output. For UCSC-styled input (`chrM`, `chrMT`), the exact destination contig name from the Chain is used (e.g. `chrM` stays `chrM` for hg38), because hg19 `chrM` and `chrMT` represent different sequences. In VCF output the `##contig` lines are rebuilt for the **target** assembly (lengths come from the target FASTA, or from the chain file when no FASTA is given) and stale source-assembly metadata is dropped.
 * **Automatic Coordinate Sorting (bounded memory):** Re-orders output entries by chromosome and genomic coordinate so that results can be indexed with `tabix` or loaded into genome browsers without external sorting tools. Very large inputs are sorted with an external merge sort (temporary files), so whole-genome VCFs do not have to fit into RAM.
@@ -60,13 +61,28 @@ LiftOverZ embeds the most common chain files directly into the executable:
   * mm10 (GRCm38) ⇄ mm39 (GRCm39)
   * mm9 (NCBI37) → mm10 (GRCm38)
 
-#### The UCSC Mitochondrial Gap Issue & How LiftOverZ Fixes It
-Official UCSC chain files frequently fail to map variants on mitochondrial DNA (`chrM` / `MT`) due to automated whole-genome alignment artifacts:
-1. **D-loop / Hypervariable Regions:** High variation in the control region causes alignment algorithms to break chains into fragmented blocks with gaps (e.g., dropping positions 150, 263, 310).
-2. **Nuclear Mitochondrial Pseudogenes (NUMTs):** Homology between mtDNA and nuclear pseudogenes causes the aligner to falsely branch or penalize mitochondrial alignments (e.g., dropping positions 11719 and 15326).
-3. **The hg19 2-bp InDel (NC_001807 vs. rCRS):** UCSC hg19 contains an artificial 2-bp `NN` insertion near position 3106 (chain offset 3106, 0-based; 16,571 bp total) compared to the standard rCRS sequence used in hg38 and T2T-CHM13v2 (16,569 bp total).
+#### Three different human mitochondrial sequences
+The same contig name `chrM` denotes different sequences in different references:
 
-#### Name-aware mitochondrial handling (`chrM` vs `chrMT`)
+| Sequence | Accession | Length | Used as |
+|---|---|---|---|
+| rCRS (revised Cambridge Reference Sequence) | NC_012920.1 | 16,569 bp (position 3107 is a placeholder `N`) | hg38 `chrM`, hg19 `chrMT`, GRCh37/GRCh38 `MT` |
+| Yoruba | NC_001807.4 | 16,571 bp | UCSC hg18/hg19 `chrM` |
+| CHM13 | CP068254.1 | 16,569 bp; the circle is opened at rCRS position 577 | T2T-CHM13v2.0 / hs1 `chrM` |
+
+Compared with rCRS, the Yoruba sequence has three single-C insertions (309.1C, 315.1C, 16193.1C), lacks the 3107 placeholder and differs at 38 positions ([MITOMAP: Yoruban to rCRS Conversion](https://www.mitomap.org/foswiki/bin/view/MITOMAP/YorubanConversion)). The official UCSC hg19 ⇄ hg38 chain encodes each of those substitutions as a pair of 1-bp gaps, so 14 rCRS positions are not mapped at all, among them the haplogroup markers 150, 195, 263, 310, 11719, 15301, 15326, 16183 and 16223. The bundled hg19 ⇄ hg38 chains therefore carry a `chrM` chain built from the MITOMAP conversion table (method 2); only the rCRS placeholder 3107 and the three Yoruba insertions remain unmapped.
+
+#### Automatic identification of the mitochondrial sequence
+A contig name does not reliably tell which sequence the coordinates refer to (for example, b37 data whose `MT` was renamed to `chrM` are rCRS, not Yoruba). LiftOverZ therefore bundles the three sequences above (`chains/chrM_references.fa.gz`, about 9 KB) and decides separately for every mitochondrial contig of the input:
+
+1. **REF alleles** (VCF, gVCF, MAF): mitochondrial records are held back until the whole file has been read; their `REF` alleles are compared with each candidate sequence of the source assembly, and the best-fitting one is used. If none of them fits, a warning suggests checking the chain file.
+2. **Without alleles** (BED, GFF, WIG): a RefSeq accession given in the chromosome mapping file, then the contig length in the header (`##contig=<ID=chrM,length=16571>`, `##sequence-region`), then the name: in hg19 `chrM` is Yoruba, while `chrMT`/`MT`/`M` are rCRS.
+
+The destination sequence is the one present in the **target FASTA** (recognised by its sequence, so an hg19 FASTA with rCRS under `chrM`, or `chm13v2.0_maskedY_rCRS`, is handled correctly); without a FASTA the same naming rule is applied to the target assembly (`chrM` → legacy hg19 `chrM`, `MT`/`chrMT` → rCRS). Coordinates are then translated with the built-in alignments: the MITOMAP table for Yoruba, and for CHM13 a global alignment that agrees with the UCSC hg38ToHs1 chain wherever that chain maps and also covers the D-loop region 1-576 missing from it. The decision is written to the log, e.g. `Mitochondrial DNA, contig chrM: input is Yoruba (NC_001807.4) [REF: Yoruba 5/5, rCRS 3/5], output is rCRS (NC_012920.1).`
+
+This happens when the chain file name identifies human assemblies (`hg18`, `hg19`/`GRCh37`, `hg38`/`GRCh38`, `hs1`/`chm13v2`, e.g. `hg19ToHg38.over.chain.gz`) and *Auto-match 'chr' prefix* is on. Otherwise (other species, custom chain names, `--no-auto-chr`, or a target FASTA whose mitochondrion matches none of the bundled sequences) mitochondrial records are converted with the chain file as described below.
+
+#### Fallback: name-aware handling through the chain file (`chrM` vs `chrMT`)
 
 For human coordinates, **`chrM` and `chrMT` must not automatically be treated as aliases**:
 
@@ -75,12 +91,12 @@ For human coordinates, **`chrM` and `chrMT` must not automatically be treated as
 
 LiftOverZ uses the contig name as well as the source-contig length when applying a custom chain patch:
 
-* **hg19 -> hg38:** The custom 2-bp-aware mapping replaces only the legacy source contig named `chrM` with length 16,571 bp. Separately, source `chrMT` (the 16,569-bp rCRS accession NC_012920.1) receives an explicit 1:1 mapping to hg38 `chrM`, which is also rCRS. This keeps the two hg19 source contigs distinct and avoids relying on a potentially fragmented whole-genome alignment for the known rCRS-to-rCRS pair.
-* **hg38 -> hg19:** The built-in custom mapping converts hg38 `chrM` to the legacy hg19 target named `chrM` (16,571 bp), accounting for the 2-bp difference. It does **not** label those results as hg19 `chrMT`; the chain preset currently chooses the legacy target for this direction because one source `chrM` cannot by itself indicate which of hg19's two target contigs a caller wants.
+* **hg19 -> hg38:** The MITOMAP-based mapping replaces only the legacy source contig named `chrM` with length 16,571 bp. Separately, source `chrMT` (the 16,569-bp rCRS accession NC_012920.1) receives an explicit 1:1 mapping to hg38 `chrM`, which is also rCRS. This keeps the two hg19 source contigs distinct and avoids relying on a potentially fragmented whole-genome alignment for the known rCRS-to-rCRS pair.
+* **hg38 -> hg19:** The built-in custom mapping converts hg38 `chrM` to the legacy hg19 target named `chrM` (16,571 bp), following the MITOMAP conversion table. It does **not** label those results as hg19 `chrMT`; the chain preset currently chooses the legacy target for this direction because one source `chrM` cannot by itself indicate which of hg19's two target contigs a caller wants.
 * **Conversions involving hs1 (T2T-CHM13v2.0):** Conversion remains enabled and uses the official UCSC chain. LiftOverZ does not replace its mitochondrial alignment with an invented identity map merely because two contigs have the same name or length. Records in gaps of the official chain may remain `.unmapped`; mapped portions continue to convert normally. Some CHM13-derived files explicitly replace the mitochondrial sequence with rCRS, but that is a different FASTA variant and must not be assumed for standard hs1 ([CHM13 reference files](https://github.com/marbl/CHM13)).
 * **Mouse presets (mm9 -> mm10, mm10 <-> mm39):** The configured patch is limited to the source contig named `chrM` with the expected 16,299-bp length. Other contig names are not removed by the patch.
 
-The patcher matches the source contig's literal name and length from the chain header (`tName`/`tSize` as interpreted by `pyliftover`). It does not collapse `chrM` and `chrMT` into one alias. In the hg19 -> hg38 preset, both hg19 contigs therefore get separate behavior: a 2-bp-aware mapping for legacy `chrM` and an identity mapping for rCRS `chrMT`. In the reverse direction, the built-in preset deliberately targets legacy hg19 `chrM`; it cannot infer a caller's preferred destination contig from hg38 `chrM` alone.
+The patcher matches the source contig's literal name and length from the chain header (`tName`/`tSize` as interpreted by `pyliftover`). It does not collapse `chrM` and `chrMT` into one alias. In the hg19 -> hg38 preset, both hg19 contigs therefore get separate behavior: the MITOMAP-based mapping for legacy `chrM` and an identity mapping for rCRS `chrMT`. In the reverse direction, the built-in preset deliberately targets legacy hg19 `chrM`; it cannot infer a caller's preferred destination contig from hg38 `chrM` alone.
 
 #### Mitochondrial Contig Names (`chrM`, `chrMT`, `MT`, `M`)
 * **Chain lookup:** `chrM` is matched only to `chrM`/`M`, and `chrMT` only to `chrMT`/`MT`. Un-prefixed `MT`/`M` (Ensembl/NCBI style, always rCRS) prefer `chrMT`, and fall back to `chrM` only if that contig is not the legacy 16,571 bp hg19 one. `chrM` is **not** auto-matched to a chain contig named `MT` (its length is unknown) - use the chromosome mapping file (`chrM  MT`) for that case.
@@ -144,7 +160,7 @@ LiftOverZ fully supports headless execution. If you pass any command-line argume
 * `-f, --format` : Input data format (vcf, gvcf, bed, gff, wig, maf, auto). Default: `auto`
 * `--fasta` : Target reference FASTA for strict biological validation (Optional)
 * `--map` : Chromosome mapping file (Optional)
-* `--no-auto-chr` : Disable auto-matching of `chr` and `MT` prefixes
+* `--no-auto-chr` : Disable auto-matching of `chr` and `MT` prefixes (and the automatic identification of the mitochondrial sequence)
 * `--no-unmapped` : Do not save unmapped records to a `.unmapped` file
 * `--lang` : Language code for log output (`en`, `ru`, `zh`, `hi`, `es`, `ar`, etc.)
 * `-V, --version` : Print the program version and exit
@@ -196,7 +212,7 @@ LiftOverZ fully supports headless execution. If you pass any command-line argume
 ### Options & Configuration
 
 * **Target Reference FASTA (Optional):** Path to target assembly FASTA file (`.fa`, `.fasta`, `.fa.gz`). Automatically generates a `.fai` index on first run if missing (the folder must be writable). Compressed FASTA must be **bgzip**-compressed — plain gzip is not supported by `pyfaidx`.
-* **Auto-match 'chr' prefix:** When checked, reconciles naming variants of ordinary contigs between NCBI/Ensembl (`1`, `2`) and UCSC (`chr1`, `chr2`) and keeps the input style in the output. Mitochondrial names are matched more strictly: `chrM` and `chrMT` are never treated as aliases of each other, un-prefixed `MT`/`M` are resolved using the names and lengths found in the chain/FASTA, and `chrM` is not matched to a chain contig named `MT` (use the chromosome mapping file for that). See *Mitochondrial Contig Names* above.
+* **Auto-match 'chr' prefix:** When checked, reconciles naming variants of ordinary contigs between NCBI/Ensembl (`1`, `2`) and UCSC (`chr1`, `chr2`) and keeps the input style in the output. Mitochondrial names are matched more strictly: `chrM` and `chrMT` are never treated as aliases of each other, un-prefixed `MT`/`M` are resolved using the names and lengths found in the chain/FASTA, and `chrM` is not matched to a chain contig named `MT` (use the chromosome mapping file for that). See *Mitochondrial Contig Names* above. With this option on, human mitochondrial contigs are also identified by their data and converted with the built-in alignments (see *Automatic identification of the mitochondrial sequence*); with it off, only the chain file is used.
 * **Save unmapped records:** Generates a `.unmapped` file containing lines that could not be lifted over.
 * **Chromosome Mapping File (Optional):** Whitespace-delimited text file mapping custom contig names (lines starting with `#` are ignored). Contigs listed here are written to the output with the target-build name from the chain file (e.g. `NC_000001.10` -> `chr1`):
 ```text
@@ -212,7 +228,7 @@ MT             chrM
 ```bash
 python -m unittest discover -s tests -v
 ```
-The regression tests cover output-path protection, mitochondrial contig handling, chain patching and VCF header rebuilding. `tests/test_pyliftover_api.py` additionally verifies the assumptions made about the real `pyliftover` API and is skipped if `pyliftover` is not installed. The same command runs in the CI workflow before every build.
+The regression tests cover output-path protection, mitochondrial contig handling (including recognition of the mitochondrial sequence and agreement with the MITOMAP conversion table), chain patching and VCF header rebuilding. `tests/test_pyliftover_api.py` additionally verifies the assumptions made about the real `pyliftover` API and is skipped if `pyliftover` is not installed. The same command runs in the CI workflow before every build.
 
 ---
 
@@ -282,7 +298,8 @@ pyinstaller --onefile --noconsole \
   * Linux x86_64 (`LiftOverZ-linux`)
   * macOS на процессорах Apple Silicon M1/M2/M3/M4 (`LiftOverZ-macos-arm64`)
   * macOS на процессорах Intel (`LiftOverZ-macos-intel`)
-* **Встроенные цепочки UCSC и выборочные исправления:** Популярные цепочки для человека и мыши включены в программу. Скрипт `patch_chains.py` скачивает недостающие цепочки UCSC, проверяет файлы и применяет патчи с учётом имени и длины исходного контига. Устаревший hg19 `chrM` обрабатывается отдельно от актуального hg19 `chrMT`; для последнего задаётся прямое соответствие rCRS -> hg38 `chrM`. Для цепочек с hs1 сохраняется официальное митохондриальное выравнивание, а не добавляется неподтверждённое тождественное сопоставление.
+* **Встроенные цепочки UCSC и выборочные исправления:** Популярные цепочки для человека и мыши включены в программу. Скрипт `patch_chains.py` скачивает недостающие цепочки UCSC, проверяет файлы и применяет патчи с учётом имени и длины исходного контига. Устаревший hg19 `chrM` (переносится по таблице MITOMAP Yoruba → rCRS) обрабатывается отдельно от актуального hg19 `chrMT`; для последнего задаётся прямое соответствие rCRS -> hg38 `chrM`. Для цепочек с hs1 сохраняется официальное митохондриальное выравнивание, а не добавляется неподтверждённое тождественное сопоставление.
+* **Распознавание митохондриального референса:** В программу встроены три последовательности мтДНК человека (rCRS, Yoruba, CHM13), поэтому последовательность, которую на самом деле использует входной файл, определяется по его `REF`-аллелям (или по заголовку и имени), а не угадывается по имени контига; координаты переносятся по выравниванию, согласованному с MITOMAP.
 * **Ссылка на каталог chain-файлов UCSC:** Нужна другая пара сборок? В программе есть ссылка на <https://hgdownload.soe.ucsc.edu/goldenPath> (цепочки лежат в `<сборка>/liftOver/`, например `hg19/liftOver/hg19ToHg38.over.chain.gz`). Скачайте файл и перетащите его в поле chain-файла либо нажмите **Обзор...**.
 * **Умное сохранение стиля префиксов и валидность заголовков VCF:** 
   * Если исходный файл использует нотацию Ensembl/NCBI (`1`, `MT`), результат сохраняет её без принудительного добавления `chr`. 
@@ -313,13 +330,28 @@ pyinstaller --onefile --noconsole \
   * mm10 (GRCm38) ⇄ mm39 (GRCm39)
   * mm9 (NCBI37) → mm10 (GRCm38)
 
-#### Проблема официальных файлов UCSC и её решение в LiftOverZ
-В стандартных chain-файлах UCSC многие митохондриальные варианты (`chrM` / `MT`) ошибочно отбрасываются в `.unmapped` из-за артефактов автоматического полногеномного выравнивания:
-1. **Гипервариабельные участки D-петли:** Из-за высокой плотности мутаций и поли-C тракта цепочки выравнивания разрываются на куски (выпадают маркерные позиции гаплогрупп: 150, 263, 310).
-2. **Ядерные псевдогены митохондрии (NUMTs):** Из-за высокой гомологии участков мтДНК с псевдогенами на хромосомах 1 и 2 алгоритм `lastz` дробит цепочки митохондрии (выпадают позиции 11719 и 15326).
-3. **Разница сборок hg19 и hg38:** В UCSC hg19 (NC_001807) рядом с позицией 3106 (смещение в chain-файле 3106, 0-based) присутствуют 2 фиктивных нуклеотида `NN` (длина 16 571 п.н.), тогда как hg38 и T2T hs1 используют стандарт rCRS (16 569 п.н.).
+#### Три разные митохондриальные последовательности человека
+Одно и то же имя контига `chrM` в разных референсах означает разные последовательности:
 
-#### Разные митохондриальные контиги: `chrM` и `chrMT`
+| Последовательность | Accession | Длина | Где используется |
+|---|---|---|---|
+| rCRS (пересмотренная Кембриджская референсная последовательность) | NC_012920.1 | 16 569 п. н. (позиция 3107 — заглушка `N`) | hg38 `chrM`, hg19 `chrMT`, GRCh37/GRCh38 `MT` |
+| Yoruba | NC_001807.4 | 16 571 п. н. | UCSC hg18/hg19 `chrM` |
+| CHM13 | CP068254.1 | 16 569 п. н.; кольцо «разрезано» у позиции 577 rCRS | T2T-CHM13v2.0 / hs1 `chrM` |
+
+По сравнению с rCRS в последовательности Yoruba есть три вставки по одному C (309.1C, 315.1C, 16193.1C), нет заглушки 3107 и 38 замен ([MITOMAP: Yoruban to rCRS Conversion](https://www.mitomap.org/foswiki/bin/view/MITOMAP/YorubanConversion)). Официальная цепочка UCSC hg19 ⇄ hg38 кодирует каждую такую замену парой однонуклеотидных разрывов, поэтому 14 позиций rCRS вообще не переносятся — среди них маркеры гаплогрупп 150, 195, 263, 310, 11719, 15301, 15326, 16183 и 16223. Поэтому во встроенные цепочки hg19 ⇄ hg38 записана цепочка `chrM`, построенная по таблице конверсии MITOMAP (метод 2); не переносятся только заглушка rCRS 3107 и три вставки Yoruba.
+
+#### Автоматическое распознавание митохондриальной последовательности
+Имя контига не говорит надёжно, к какой последовательности относятся координаты (например, данные b37, где `MT` просто переименовали в `chrM`, — это rCRS, а не Yoruba). Поэтому LiftOverZ содержит три последовательности из таблицы выше (`chains/chrM_references.fa.gz`, около 9 КБ) и решает отдельно для каждого митохондриального контига входного файла:
+
+1. **По REF-аллелям** (VCF, gVCF, MAF): записи митохондрии откладываются до конца чтения файла, их `REF` сравниваются с каждой последовательностью-кандидатом исходной сборки, и выбирается та, что подходит лучше. Если не подходит ни одна, в журнал выводится предупреждение — стоит проверить chain-файл.
+2. **Без аллелей** (BED, GFF, WIG): по accession RefSeq из файла соответствия хромосом, затем по длине контига в заголовке (`##contig=<ID=chrM,length=16571>`, `##sequence-region`), затем по имени: в hg19 `chrM` — Yoruba, а `chrMT`/`MT`/`M` — rCRS.
+
+Целевая последовательность — та, что есть в **целевой FASTA** (она распознаётся по самой последовательности, поэтому hg19 FASTA с rCRS под именем `chrM` или `chm13v2.0_maskedY_rCRS` обрабатываются правильно); без FASTA то же правило имён применяется к целевой сборке (`chrM` → устаревший hg19 `chrM`, `MT`/`chrMT` → rCRS). Координаты переносятся по встроенным выравниваниям: для Yoruba — по таблице MITOMAP, для CHM13 — по глобальному выравниванию, которое совпадает с цепочкой UCSC hg38ToHs1 везде, где она что-то переносит, и дополнительно покрывает D-петлю 1–576, которой в ней нет. Решение записывается в журнал, например: `Митохондриальная ДНК, контиг chrM: во входном файле Yoruba (NC_001807.4) [REF: Yoruba 5/5, rCRS 3/5], в результате rCRS (NC_012920.1).`
+
+Так происходит, если имя chain-файла указывает на сборки человека (`hg18`, `hg19`/`GRCh37`, `hg38`/`GRCh38`, `hs1`/`chm13v2`, например `hg19ToHg38.over.chain.gz`) и включено *авто-сопоставление префикса 'chr'*. В остальных случаях (другие виды, нестандартные имена цепочек, `--no-auto-chr` или целевая FASTA, митохондрия которой не совпадает ни с одной встроенной) записи митохондрии переносятся по chain-файлу, как описано ниже.
+
+#### Запасной путь: обработка по chain-файлу с учётом имён (`chrM` и `chrMT`)
 
 Для человеческих сборок **`chrM` и `chrMT` нельзя автоматически считать синонимами**:
 
@@ -328,12 +360,12 @@ pyinstaller --onefile --noconsole \
 
 При применении пользовательских исправлений LiftOverZ учитывает буквальное имя исходного контига и его длину:
 
-* **hg19 -> hg38:** пользовательская цепочка с учётом разницы в 2 п. н. заменяет только исходный контиг с именем `chrM` и длиной 16 571 п. н. Отдельно для исходного `chrMT` (rCRS NC_012920.1, 16 569 п. н.) задаётся явное тождественное соответствие 1:1 с hg38 `chrM`, поскольку это одна и та же референсная последовательность. Таким образом, два контига hg19 обрабатываются раздельно.
-* **hg38 -> hg19:** встроенная пользовательская цепочка переносит координаты hg38 `chrM` в устаревший целевой контиг hg19 `chrM` длиной 16 571 п. н., учитывая разницу в 2 п. н. Результаты не переименовываются в hg19 `chrMT`: один исходный контиг hg38 `chrM` сам по себе не позволяет определить, какой из двух целевых контигов hg19 предпочитает пользователь, поэтому текущий пресет намеренно выбирает устаревший `chrM`.
+* **hg19 -> hg38:** цепочка по таблице MITOMAP заменяет только исходный контиг с именем `chrM` и длиной 16 571 п. н. Отдельно для исходного `chrMT` (rCRS NC_012920.1, 16 569 п. н.) задаётся явное тождественное соответствие 1:1 с hg38 `chrM`, поскольку это одна и та же референсная последовательность. Таким образом, два контига hg19 обрабатываются раздельно.
+* **hg38 -> hg19:** встроенная пользовательская цепочка переносит координаты hg38 `chrM` в устаревший целевой контиг hg19 `chrM` длиной 16 571 п. н. по таблице MITOMAP. Результаты не переименовываются в hg19 `chrMT`: один исходный контиг hg38 `chrM` сам по себе не позволяет определить, какой из двух целевых контигов hg19 предпочитает пользователь, поэтому текущий пресет намеренно выбирает устаревший `chrM`.
 * **Преобразования с hs1 (T2T-CHM13v2.0):** конвертация не отключается — используется официальная цепочка UCSC. LiftOverZ не подменяет митохондриальное выравнивание искусственным тождественным соответствием только потому, что имена или длины контигов совпадают. Участки, отсутствующие в официальной цепочке, могут попасть в `.unmapped`, но все реально сопоставленные участки продолжают конвертироваться. Существуют отдельные варианты FASTA на основе CHM13, в которых митохондрия заменена на rCRS; эту замену нельзя автоматически предполагать для стандартной hs1 ([файлы референса CHM13](https://github.com/marbl/CHM13)).
 * **Мышиные пресеты (mm9 -> mm10, mm10 <-> mm39):** исправление применяется только к исходному контигу с именем `chrM` и ожидаемой длиной 16 299 п. н. Контиги с другими именами этим патчем не удаляются.
 
-Патчер сопоставляет буквальное имя и длину исходного контига из заголовка chain-файла (`tName`/`tSize` в интерпретации `pyliftover`). Он не объединяет `chrM` и `chrMT` в один псевдоним. В направлении hg19 -> hg38 устаревший `chrM` получает отображение со сдвигом на 2 п. н., а текущий rCRS-контиг `chrMT` — отдельное тождественное отображение. В обратном направлении пресет намеренно направляет координаты в устаревший целевой `chrM`: имя исходного hg38 `chrM` не показывает, какой именно из двух контигов hg19 пользователь хочет получить.
+Патчер сопоставляет буквальное имя и длину исходного контига из заголовка chain-файла (`tName`/`tSize` в интерпретации `pyliftover`). Он не объединяет `chrM` и `chrMT` в один псевдоним. В направлении hg19 -> hg38 устаревший `chrM` получает отображение по таблице MITOMAP, а текущий rCRS-контиг `chrMT` — отдельное тождественное отображение. В обратном направлении пресет намеренно направляет координаты в устаревший целевой `chrM`: имя исходного hg38 `chrM` не показывает, какой именно из двух контигов hg19 пользователь хочет получить.
 
 #### Имена митохондриального контига (`chrM`, `chrMT`, `MT`, `M`)
 * **Поиск в цепочке:** `chrM` сопоставляется только с `chrM`/`M`, а `chrMT` — только с `chrMT`/`MT`. Имена без префикса `MT`/`M` (стиль Ensembl/NCBI, всегда rCRS) предпочитают `chrMT` и переходят к `chrM` лишь тогда, когда это не legacy-контиг hg19 длиной 16 571 п.н. `chrM` **не** сопоставляется автоматически с контигом цепочки `MT` (длина входного контига неизвестна) — для такого случая используйте файл соответствия хромосом (`chrM  MT`).
@@ -395,7 +427,7 @@ LiftOverZ полностью поддерживает работу в терми
 * `-f, --format` : Формат данных (vcf, gvcf, bed, gff, wig, maf, auto). По умолчанию: `auto`
 * `--fasta` : Файл FASTA целевой сборки для строгой биологической валидации (Опционально)
 * `--map` : Файл пользовательской карты хромосом (Опционально)
-* `--no-auto-chr` : Отключить авто-сопоставление префиксов `chr` и `MT`
+* `--no-auto-chr` : Отключить авто-сопоставление префиксов `chr` и `MT` (и автоматическое распознавание митохондриальной последовательности)
 * `--no-unmapped` : Не создавать файл `.unmapped` для пропущенных записей
 * `--lang` : Код языка для вывода в консоль (`en`, `ru`, `zh`, `hi`, `es`, `ar`, и т.д.)
 * `-V, --version` : Показать версию программы и выйти
@@ -447,7 +479,7 @@ LiftOverZ полностью поддерживает работу в терми
 ### Настройки и параметры
 
 * **Целевой референс FASTA (Опционально):** Путь к FASTA-файлу целевой сборки (`.fa`, `.fasta`, `.fa.gz`). При первом запуске автоматически создаёт `.fai` индекс, если он отсутствует (папка должна быть доступна для записи). Сжатая FASTA должна быть упакована **bgzip** — обычный gzip `pyfaidx` не поддерживает.
-* **Авто-сопоставление префикса 'chr':** Устраняет различия в названиях обычных контигов между NCBI/Ensembl (`1`, `2`) и UCSC (`chr1`, `chr2`), сохраняя в результате стиль входного файла. Для митохондрии правила строже: `chrM` и `chrMT` никогда не считаются псевдонимами друг друга, имена без префикса `MT`/`M` сопоставляются с учётом имён и длин, найденных в chain/FASTA, а `chrM` не сопоставляется автоматически с контигом цепочки `MT` (для этого используйте файл соответствия хромосом). См. раздел «Имена митохондриального контига» выше.
+* **Авто-сопоставление префикса 'chr':** Устраняет различия в названиях обычных контигов между NCBI/Ensembl (`1`, `2`) и UCSC (`chr1`, `chr2`), сохраняя в результате стиль входного файла. Для митохондрии правила строже: `chrM` и `chrMT` никогда не считаются псевдонимами друг друга, имена без префикса `MT`/`M` сопоставляются с учётом имён и длин, найденных в chain/FASTA, а `chrM` не сопоставляется автоматически с контигом цепочки `MT` (для этого используйте файл соответствия хромосом). См. раздел «Имена митохондриального контига» выше. Когда опция включена, митохондриальные контиги человека дополнительно распознаются по данным и переносятся по встроенным выравниваниям (см. «Автоматическое распознавание митохондриальной последовательности»); когда выключена — используется только chain-файл.
 * **Сохранять неперенесённые записи:** Создаёт файл `.unmapped` со строками, для которых в цепочке переноса не нашлось пары.
 * **Файл соответствия хромосом (Опционально):** Текстовый файл с соответствиями нестандартных имен (разделитель — пробел или табуляция, строки с `#` игнорируются). Перечисленные здесь контиги записываются в результат под именем целевой сборки из chain-файла (например, `NC_000001.10` -> `chr1`).
 ```text
@@ -463,7 +495,7 @@ MT             chrM
 ```bash
 python -m unittest discover -s tests -v
 ```
-Регрессионные тесты покрывают защиту выходных путей, обработку митохондриальных контигов, патчинг chain-файлов и пересборку заголовка VCF. `tests/test_pyliftover_api.py` дополнительно проверяет допущения о настоящем API `pyliftover` и пропускается, если `pyliftover` не установлен. Та же команда выполняется в CI перед каждой сборкой.
+Регрессионные тесты покрывают защиту выходных путей, обработку митохондриальных контигов (включая распознавание митохондриальной последовательности и совпадение с таблицей конверсии MITOMAP), патчинг chain-файлов и пересборку заголовка VCF. `tests/test_pyliftover_api.py` дополнительно проверяет допущения о настоящем API `pyliftover` и пропускается, если `pyliftover` не установлен. Та же команда выполняется в CI перед каждой сборкой.
 
 ---
 

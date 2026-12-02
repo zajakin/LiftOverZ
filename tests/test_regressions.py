@@ -311,5 +311,232 @@ class BomAndVersionTests(unittest.TestCase):
         self.assertRegex(app.__version__, r"^\d+\.\d+\.\d+$")
 
 
+def _chain_block_map(block):
+    """0-based карта source -> target по тексту одной chain-цепочки (без pyliftover)."""
+    lines = [l.split() for l in block.strip().splitlines()]
+    t, q = int(lines[0][5]), int(lines[0][10])
+    mapping = {}
+    for cols in lines[1:]:
+        size = int(cols[0])
+        for i in range(size):
+            mapping[t + i] = q + i
+        if len(cols) == 3:
+            t += size + int(cols[1])
+            q += size + int(cols[2])
+    return mapping
+
+
+class HumanChrMPatchTests(unittest.TestCase):
+    """Патч chrM и встроенные выравнивания сверяются с таблицей MITOMAP «Yoruban to rCRS Conversion»."""
+
+    # 1-based позиции rCRS (hg38 chrM) -> Yoruba (hg19 chrM) по таблице MITOMAP, метод 2
+    KNOWN = {1: 1, 73: 73, 309: 309, 310: 311, 315: 316, 316: 318, 750: 752, 1438: 1440,
+             2706: 2708, 3106: 3108, 3108: 3109, 4769: 4770, 8860: 8861, 15326: 15327,
+             16183: 16184, 16189: 16190, 16193: 16194, 16194: 16196, 16519: 16521, 16569: 16571}
+    # примеры, приведённые на странице MITOMAP (Yoruba -> rCRS)
+    MITOMAP_EXAMPLES = {100: 100, 3100: 3098, 3111: 3110, 16225: 16223}
+
+    def test_hg38_to_hg19_chrm_offsets_follow_mitomap(self):
+        m = _chain_block_map(patcher.PATCHES["hg38ToHg19.over.chain.gz"])
+        for p38, p19 in self.KNOWN.items():
+            self.assertEqual(m.get(p38 - 1, -1) + 1, p19, f"hg38 chrM:{p38}")
+        self.assertNotIn(3107 - 1, m)  # 3107N в rCRS — заглушка, в hg19 её нет
+
+    def test_hg19_to_hg38_chrm_is_exact_inverse(self):
+        fwd = _chain_block_map(patcher.PATCHES["hg38ToHg19.over.chain.gz"])
+        rev = _chain_block_map(patcher.PATCHES["hg19ToHg38.over.chain.gz"])
+        self.assertEqual(rev, {q: t for t, q in fwd.items()})
+        for p19, p38 in self.MITOMAP_EXAMPLES.items():
+            self.assertEqual(rev[p19 - 1] + 1, p38, f"hg19 chrM:{p19}")
+        for insertion in (310, 317, 16195):   # 309.1C, 315.1C, 16193.1C
+            self.assertNotIn(insertion - 1, rev)
+
+    def test_chain_patch_and_builtin_alignment_agree(self):
+        yoruba = app._mito_position_map("rCRS", "Yoruba")
+        self.assertEqual(_chain_block_map(patcher.PATCHES["hg38ToHg19.over.chain.gz"]),
+                         {r: y for r, y in enumerate(yoruba) if y >= 0})
+        rcrs = app._mito_position_map("Yoruba", "rCRS")
+        self.assertEqual(_chain_block_map(patcher.PATCHES["hg19ToHg38.over.chain.gz"]),
+                         {y: r for y, r in enumerate(rcrs) if r >= 0})
+
+
+class MitoReferenceTests(unittest.TestCase):
+    """Встроенные последовательности мтДНК и их выравнивания на rCRS."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.refs = app.load_mito_references()
+
+    def test_bundled_sequences_are_intact(self):
+        self.assertIsNotNone(self.refs, "chains/chrM_references.fa.gz is missing or damaged")
+        for name, acc, length, digest, _ in patcher.MITO_REFERENCES:
+            self.assertEqual(app.MITO_VARIANTS[name], (acc, length, digest))
+            self.assertEqual(len(self.refs[name]), length)
+
+    def test_alignments_reproduce_the_sequences(self):
+        rcrs = self.refs["rCRS"]
+        for variant, min_identity in (("Yoruba", 0.997), ("CHM13", 0.9999)):
+            seq, pairs = self.refs[variant], 0
+            same = 0
+            for v0, r0, size in app.MITO_TO_RCRS[variant]:
+                pairs += size
+                same += sum(seq[v0 + k] == rcrs[r0 + k] for k in range(size))
+            self.assertEqual(pairs, 16568, variant)          # всё, кроме вставок и заглушки 3107
+            self.assertGreaterEqual(same / pairs, min_identity, variant)
+
+    def test_identify_sequence(self):
+        for name, seq in self.refs.items():
+            self.assertEqual(app.identify_mito_sequence(seq.lower(), self.refs), name)
+        masked = self.refs["Yoruba"][:100] + "N" * 50 + self.refs["Yoruba"][150:]
+        self.assertEqual(app.identify_mito_sequence(masked, self.refs), "Yoruba")
+        self.assertIsNone(app.identify_mito_sequence("A" * 16569, self.refs))
+
+    def test_assemblies_from_chain_names(self):
+        f = app.mito_assemblies_from_chain
+        self.assertEqual(f("/x/hg19ToHg38.over.chain.gz"), ("hg19", "hg38"))
+        self.assertEqual(f("hs1ToHg19.over.chain.gz"), ("hs1", "hg19"))
+        self.assertEqual(f("GRCh37_to_GRCh38.chain.gz"), ("hg19", "hg38"))
+        self.assertEqual(f("hg38-chm13v2.over.chain.gz"), ("hg38", "hs1"))
+        self.assertIsNone(f("mm10ToMm39.over.chain.gz"))
+        self.assertIsNone(f("custom.chain"))
+        self.assertIsNone(f(""))
+
+
+class MitoResolverTests(unittest.TestCase):
+    """Вариант мтДНК входного файла определяется по данным, а не только по имени контига."""
+
+    VCF_HEAD = "##fileformat=VCFv4.2\n{extra}#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.refs = app.load_mito_references()
+        cls.R, cls.Y, cls.C = cls.refs["rCRS"], cls.refs["Yoruba"], cls.refs["CHM13"]
+
+    def _run(self, fmt, text, chain_name, fasta=None, auto_chr=True, cmap=None):
+        logs = []
+        with tempfile.TemporaryDirectory() as tmp:
+            src, out = Path(tmp) / f"in.{fmt}", Path(tmp) / f"out.{fmt}"
+            src.write_text(text, encoding="utf-8")
+            engine = app.LiftOverEngine(
+                FakeLiftOver(lambda chrom, pos: [(chrom, pos, "+")]), fasta, cmap or {}, auto_chr, False,
+                logs.append, lambda key, **kw: key + " " + " ".join(f"{k}={v}" for k, v in sorted(kw.items())),
+                chain_file=str(Path(tmp) / chain_name),
+            )
+            stats = engine.run(fmt, str(src), str(out))
+            return stats, out.read_text(encoding="utf-8"), logs, engine
+
+    def _vcf(self, records, extra=""):
+        body = "".join(f"{c}\t{p}\t.\t{ref}\t{alt}\t.\t.\t.\n" for c, p, ref, alt in records)
+        return self.VCF_HEAD.format(extra=extra) + body
+
+    @staticmethod
+    def _alt(ref):
+        return "A" if ref != "A" else "G"
+
+    def _records(self, chrom, seq, positions):
+        return [(chrom, p, seq[p - 1], self._alt(seq[p - 1])) for p in positions]
+
+    @staticmethod
+    def _data(text):
+        return [l.split("\t")[:2] for l in text.splitlines() if l and not l.startswith("#")]
+
+    def test_hg19_chrm_with_yoruba_alleles_is_shifted_to_rcrs(self):
+        yoruba_pos = [752, 1440, 4770, 15327, 16196]
+        _, out, logs, _ = self._run("vcf", self._vcf(self._records("chrM", self.Y, yoruba_pos)),
+                                    "hg19ToHg38.over.chain.gz")
+        self.assertEqual(self._data(out), [["chrM", "750"], ["chrM", "1438"], ["chrM", "4769"],
+                                           ["chrM", "15326"], ["chrM", "16194"]])
+        self.assertTrue(any("source=Yoruba" in m and "target=rCRS" in m for m in logs), logs)
+        self.assertIn("##contig=<ID=chrM,length=16569>", out)
+
+    def test_hg19_chrm_with_rcrs_alleles_is_not_shifted(self):
+        # b37-данные, у которых MT просто переименовали в chrM: координаты уже rCRS
+        positions = [750, 1438, 4769, 15326, 16194]
+        _, out, logs, _ = self._run("vcf", self._vcf(self._records("chrM", self.R, positions)),
+                                    "hg19ToHg38.over.chain.gz")
+        self.assertEqual(self._data(out), [["chrM", str(p)] for p in positions])
+        self.assertTrue(any("source=rCRS" in m for m in logs), logs)
+
+    def test_hg38_mt_stays_rcrs_and_chrm_goes_to_legacy_hg19(self):
+        records = self._records("MT", self.R, [750]) + self._records("chrM", self.R, [750])
+        _, out, _, _ = self._run("vcf", self._vcf(records), "hg38ToHg19.over.chain.gz")
+        self.assertEqual(sorted(self._data(out)), [["MT", "750"], ["chrM", "752"]])
+        self.assertIn("##contig=<ID=MT,length=16569>", out)
+        self.assertIn("##contig=<ID=chrM,length=16571>", out)
+
+    def test_header_length_decides_when_there_are_no_alleles(self):
+        gff = "chrM\tsrc\tgene\t5000\t5010\t.\t+\t.\tID=g1\n"
+        _, out, _, _ = self._run("gff", "##gff-version 3\n##sequence-region chrM 1 16569\n" + gff,
+                                 "hg19ToHg38.over.chain.gz")
+        self.assertIn("chrM\tsrc\tgene\t5000\t5010", out)          # rCRS -> rCRS
+        _, out, logs, _ = self._run("gff", "##gff-version 3\n" + gff, "hg19ToHg38.over.chain.gz")
+        self.assertIn("chrM\tsrc\tgene\t4999\t5009", out)          # по имени: hg19 chrM = Yoruba
+        self.assertTrue(any("mt_basis_name" in m for m in logs), logs)
+
+    def test_target_fasta_decides_which_hg19_mitochondrion(self):
+        fasta = {"chrM": self.R, "chr1": "N" * 1000}                # hg19 с rCRS под именем chrM
+        stats, out, _, _ = self._run("vcf", self._vcf(self._records("chrM", self.R, [750])),
+                                     "hg38ToHg19.over.chain.gz", fasta=fasta)
+        self.assertEqual((stats["mapped"], stats["rejected"]), (1, 0))
+        self.assertEqual(self._data(out), [["chrM", "750"]])
+
+    def test_unknown_mitochondrion_in_target_fasta_falls_back_to_chain(self):
+        logs = []
+        resolver = app.MitoResolver.create("hg38ToHg19.over.chain.gz", {"chrM": "ACGT" * 4000},
+                                           logs.append, lambda key, **kw: key)
+        self.assertIsNone(resolver)
+        self.assertEqual(logs, ["log_mt_fasta_unknown"])
+
+    def test_hg38_to_hs1_follows_the_rotated_chm13_mitochondrion(self):
+        bed = "chrM\t999\t1000\ta\nchrM\t99\t100\tb\n"
+        _, out, _, _ = self._run("bed", bed, "hg38ToHs1.over.chain.gz")
+        rows = {l.split("\t")[3]: l.split("\t")[:3] for l in out.splitlines()}
+        self.assertEqual(rows["a"], ["chrM", "423", "424"])
+        self.assertEqual(rows["b"], ["chrM", "16091", "16092"])
+        self.assertEqual(self.C[423], self.R[999])
+        self.assertEqual(self.C[16091], self.R[99])
+
+    def test_maf_reference_allele_is_used_as_evidence(self):
+        head = "Hugo_Symbol\tChromosome\tStart_Position\tEnd_Position\tReference_Allele\tTumor_Seq_Allele2\n"
+        rows = "".join(f"MT-X\tchrM\t{p}\t{p}\t{self.Y[p - 1]}\t{self._alt(self.Y[p - 1])}\n"
+                       for p in (752, 4770))
+        _, out, _, _ = self._run("maf", head + rows, "hg19ToHg38.over.chain.gz")
+        self.assertEqual([l.split("\t")[2] for l in out.splitlines()[1:]], ["750", "4769"])
+
+    def test_alleles_that_fit_nothing_produce_a_warning(self):
+        # hg38-файл, а REF-аллели взяты из Yoruba со сдвигом: такой chain-файл не подходит
+        _, _, logs, _ = self._run("vcf", self._vcf(self._records("chrM", self.Y, [1440, 4770, 8861, 15327])),
+                                  "hg38ToHg19.over.chain.gz")
+        self.assertTrue(any(m.startswith("log_mt_poor_fit") for m in logs), logs)
+
+    def test_resolver_is_off_without_auto_chr_or_for_unknown_chains(self):
+        records = self._records("chrM", self.Y, [752])
+        _, out, _, engine = self._run("vcf", self._vcf(records), "hg19ToHg38.over.chain.gz", auto_chr=False)
+        self.assertIsNone(engine.mito)
+        self.assertEqual(self._data(out), [["chrM", "752"]])         # только FakeLiftOver
+        _, out, _, engine = self._run("vcf", self._vcf(records), "custom.over.chain.gz")
+        self.assertIsNone(engine.mito)
+
+
+
+class MiscFixTests(unittest.TestCase):
+    def test_compressed_extension_is_kept_whole(self):
+        self.assertEqual(app._split_genomic_ext("/d/x.vcf.gz"), ("/d/x", ".vcf.gz"))
+        self.assertEqual(app._split_genomic_ext("x.BED.BGZ"), ("x", ".BED.BGZ"))
+        self.assertEqual(app._split_genomic_ext("x.bed"), ("x", ".bed"))
+        self.assertEqual(app.suggest_output_path("a/s.vcf.gz"), "a/s_lifted.vcf.gz")
+
+    def test_wig_comment_inside_track_keeps_its_position(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src, out = Path(tmp) / "in.wig", Path(tmp) / "out.wig"
+            src.write_text("variableStep chrom=chr1\n1 1.0\n# middle\n5 2.0\n", encoding="utf-8")
+            lo = FakeLiftOver(lambda chrom, pos: [(chrom, pos, "+")])
+            app.LiftOverEngine(lo, None, {}, True, False, lambda m: None,
+                               lambda k, **kw: k).run("wig", str(src), str(out))
+            lines = out.read_text(encoding="utf-8").splitlines()
+            self.assertLess(lines.index("1\t1.0"), lines.index("# middle"))
+            self.assertLess(lines.index("# middle"), lines.index("5\t2.0"))
+
+
 if __name__ == "__main__":
     unittest.main()
