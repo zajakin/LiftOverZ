@@ -25,6 +25,10 @@ InstallDir "$PROGRAMFILES64\${APP_NAME}"
 InstallDirRegKey HKLM "Software\${APP_NAME}" "Install_Dir"
 RequestExecutionLevel admin
 
+; Значок установщика и деинсталлятора; ярлыки и «Приложения» берут значок из LiftOverZ.exe
+Icon "..\assets\liftoverz.ico"
+UninstallIcon "..\assets\liftoverz.ico"
+
 VIProductVersion "${APP_VERSION}.0"
 VIAddVersionKey "ProductName" "${APP_NAME}"
 VIAddVersionKey "CompanyName" "${PUBLISHER}"

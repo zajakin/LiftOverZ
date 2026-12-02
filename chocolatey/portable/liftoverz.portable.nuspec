@@ -8,6 +8,7 @@
     <title>LiftOverZ (Portable)</title>
     <authors>Pawel Zayakin</authors>
     <projectUrl>https://github.com/zajakin/LiftOverZ</projectUrl>
+    <iconUrl>https://cdn.jsdelivr.net/gh/zajakin/LiftOverZ@[[TAG]]/assets/liftoverz.png</iconUrl>
     <copyright>2026 Pawel Zayakin</copyright>
     <licenseUrl>https://github.com/zajakin/LiftOverZ/blob/main/LICENSE</licenseUrl>
     <requireLicenseAcceptance>false</requireLicenseAcceptance>

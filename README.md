@@ -281,6 +281,7 @@ python liftover_gui.py
 
 # Build a standalone binary
 pyinstaller --onefile --noconsole \
+  --add-data "assets/liftoverz.png:assets" \
   --add-data "locales:locales" \
   --add-data "chains:chains" \
   --collect-all tkinterdnd2 \
@@ -288,7 +289,8 @@ pyinstaller --onefile --noconsole \
   --collect-all pyfaidx \
   --name LiftOverZ liftover_gui.py
 ```
-*(On Windows, replace `:locales` and `:chains` with `;locales` and `;chains` in `--add-data`)*
+*(On Windows, replace `:assets`, `:locales` and `:chains` with `;assets`, `;locales` and `;chains` in `--add-data`)*
+*(Add `--icon assets/liftoverz.ico` on Windows or `--icon assets/liftoverz.icns` on macOS. The icon files are made from `assets/liftoverz.svg` by `python packaging/make_icons.py` (needs `pip install cairosvg pillow`); run it again after changing the SVG.)*
 *(To get a Windows executable that prints to the terminal and can be used in scripts, build it with `--console` instead of `--noconsole` and `--name LiftOverZ-cli`; this is what the release workflow does for `LiftOverZ-cli-windows.exe`.)*
 
 ### Releases & Packaging
@@ -574,6 +576,7 @@ python liftover_gui.py
 
 # Сборка автономного бинарника
 pyinstaller --onefile --noconsole \
+  --add-data "assets/liftoverz.png:assets" \
   --add-data "locales:locales" \
   --add-data "chains:chains" \
   --collect-all tkinterdnd2 \
@@ -581,7 +584,8 @@ pyinstaller --onefile --noconsole \
   --collect-all pyfaidx \
   --name LiftOverZ liftover_gui.py
 ```
-*(В Windows замените разделители двоеточия `:locales` и `:chains` на точку с запятой `;locales` и `;chains` в `--add-data`)*
+*(В Windows замените разделители двоеточия `:assets`, `:locales` и `:chains` на точку с запятой `;assets`, `;locales` и `;chains` в `--add-data`)*
+*(Добавьте `--icon assets/liftoverz.ico` в Windows или `--icon assets/liftoverz.icns` в macOS. Файлы значка делаются из `assets/liftoverz.svg` командой `python packaging/make_icons.py` (нужно `pip install cairosvg pillow`); после правки SVG её нужно запустить снова.)*
 *(Чтобы получить exe для Windows, который выводит текст в терминал и годится для скриптов, соберите его с `--console` вместо `--noconsole` и `--name LiftOverZ-cli`; именно так release-workflow собирает `LiftOverZ-cli-windows.exe`.)*
 
 ### Выпуск релиза и пакеты

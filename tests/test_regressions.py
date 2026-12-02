@@ -538,5 +538,47 @@ class MiscFixTests(unittest.TestCase):
             self.assertLess(lines.index("# middle"), lines.index("5\t2.0"))
 
 
+class IconAssetTests(unittest.TestCase):
+    """Файлы значка (их делает packaging/make_icons.py) целы, а сборки ссылаются на существующие файлы."""
+
+    ASSETS = ROOT / "assets"
+
+    def test_png_is_256_pixels(self):
+        import struct
+        data = (self.ASSETS / "liftoverz.png").read_bytes()
+        self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertEqual(struct.unpack(">II", data[16:24]), (256, 256))
+
+    def test_ico_has_small_and_large_frames(self):
+        import struct
+        data = (self.ASSETS / "liftoverz.ico").read_bytes()
+        _, kind, count = struct.unpack("<HHH", data[:6])
+        self.assertEqual(kind, 1)
+        sizes = {data[6 + 16 * i] or 256 for i in range(count)}
+        self.assertTrue({16, 24, 32, 48, 256} <= sizes, sizes)
+
+    def test_icns_and_svg_are_valid(self):
+        import struct
+        import xml.etree.ElementTree as ET
+        icns = (self.ASSETS / "liftoverz.icns").read_bytes()
+        self.assertEqual(icns[:4], b"icns")
+        self.assertEqual(struct.unpack(">I", icns[4:8])[0], len(icns))
+        root = ET.parse(self.ASSETS / "liftoverz.svg").getroot()
+        self.assertEqual(root.get("viewBox"), "0 0 256 256")
+
+    def test_window_icon_is_found(self):
+        self.assertEqual(Path(app.find_asset("liftoverz.png")), self.ASSETS / "liftoverz.png")
+        self.assertIsNone(app.find_asset("no-such-file.png"))
+
+    def test_build_scripts_reference_existing_assets(self):
+        import re
+        for script in (".github/workflows/build.yml", "packaging/installer.nsi", "packaging/build_deb.sh"):
+            text = (ROOT / script).read_text(encoding="utf-8")
+            names = set(re.findall(r"assets[/\\]+(liftoverz\.[a-z]+)", text))
+            self.assertTrue(names, script)
+            for name in names:
+                self.assertTrue((self.ASSETS / name).is_file(), f"{script}: assets/{name}")
+
+
 if __name__ == "__main__":
     unittest.main()

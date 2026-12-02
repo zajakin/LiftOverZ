@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Иконка LiftOverZ: координата переносится по дуге с хромосомы старой сборки (синей)
+       на хромосому новой (зелёной). Палитра и плитка — как у ChromaZ.
+       Растровые файлы (PNG, ICO, ICNS) делает packaging/make_icons.py. -->
+  <defs>
+    <clipPath id="old"><rect x="24" y="170" width="98" height="38" rx="19"/></clipPath>
+    <clipPath id="new"><rect x="134" y="170" width="98" height="38" rx="19"/></clipPath>
+  </defs>
+
+  <!-- Тёмная плитка -->
+  <rect x="8" y="8" width="240" height="240" rx="48" fill="#1a1d27" stroke="#3b4254" stroke-width="4"/>
+
+  <!-- Хромосома старой сборки (с поперечными полосами) -->
+  <g clip-path="url(#old)">
+    <rect x="24" y="170" width="98" height="38" fill="#2196F3"/>
+    <rect x="48" y="170" width="10" height="38" fill="#1565C0"/>
+    <rect x="82" y="170" width="14" height="38" fill="#1565C0"/>
+  </g>
+
+  <!-- Хромосома новой сборки -->
+  <g clip-path="url(#new)">
+    <rect x="134" y="170" width="98" height="38" fill="#4CAF50"/>
+    <rect x="160" y="170" width="14" height="38" fill="#2E7D32"/>
+    <rect x="198" y="170" width="10" height="38" fill="#2E7D32"/>
+  </g>
+
+  <!-- Дуга переноса: исходная позиция (точка) и новая позиция (остриё стрелки) -->
+  <path d="M72,158 C72,70 184,70 184,138" fill="none" stroke="#FFFFFF" stroke-width="16" stroke-linecap="round"/>
+  <path d="M184,166 L164,134 L204,134 Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="4" stroke-linejoin="round"/>
+  <circle cx="72" cy="160" r="12" fill="#FFFFFF"/>
+
+  <!-- Фиолетовая плашка «Z» (буква — контуром, без шрифта) -->
+  <rect x="182" y="16" width="44" height="30" rx="8" fill="#9C27B0"/>
+  <path d="M195,22 H213 V26.5 L201.8,35.5 H213 V40 H195 V35.5 L206.2,26.5 H195 Z" fill="#FFFFFF"/>
+</svg>

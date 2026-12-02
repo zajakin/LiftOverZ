@@ -24,9 +24,14 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 PKG="$WORK/liftoverz"
 DOC="$PKG/usr/share/doc/liftoverz"
-mkdir -p "$PKG/DEBIAN" "$PKG/usr/bin" "$PKG/usr/share/applications" "$DOC"
+ICONS="$PKG/usr/share/icons/hicolor"
+mkdir -p "$PKG/DEBIAN" "$PKG/usr/bin" "$PKG/usr/share/applications" "$DOC" \
+         "$ICONS/256x256/apps" "$ICONS/scalable/apps"
 
 install -m 755 "$BIN" "$PKG/usr/bin/liftoverz"
+# Значок для меню приложений (кэш значков обновляют триггеры dpkg)
+install -m 644 "$ROOT/assets/liftoverz.png" "$ICONS/256x256/apps/liftoverz.png"
+install -m 644 "$ROOT/assets/liftoverz.svg" "$ICONS/scalable/apps/liftoverz.svg"
 
 # Без %F в Exec: файлы, переданные ярлыку, включили бы режим командной строки.
 cat > "$PKG/usr/share/applications/liftoverz.desktop" << 'EOF'
@@ -36,7 +41,7 @@ Name=LiftOverZ
 GenericName=Genomic coordinate converter
 Comment=Convert genomic coordinates between genome assemblies (liftOver)
 Exec=liftoverz
-Icon=applications-science
+Icon=liftoverz
 Terminal=false
 Categories=Science;Biology;
 Keywords=liftover;genome;assembly;VCF;BED;GFF;chain;hg19;hg38;

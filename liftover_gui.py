@@ -440,6 +440,19 @@ def find_preset_chain(filename):
             return candidate
     return None
 
+def find_asset(filename):
+    """Файл из assets/: внутри сборки PyInstaller или рядом с программой."""
+    search_dirs = []
+    if hasattr(sys, '_MEIPASS'):
+        search_dirs.append(os.path.join(sys._MEIPASS, "assets"))
+    base_dir = os.path.dirname(os.path.abspath(sys.executable if getattr(sys, 'frozen', False) else __file__))
+    search_dirs.append(os.path.join(base_dir, "assets"))
+    for d in search_dirs:
+        candidate = os.path.join(d, filename)
+        if os.path.isfile(candidate):
+            return candidate
+    return None
+
 
 # ---------------------------------------------------------------------------
 # Митохондрия человека: встроенные референсы и определение варианта мтДНК во входном файле
@@ -1546,6 +1559,7 @@ class LiftOverZApp:
 
         self.root.geometry("780x760")
         self.root.minsize(720, 680)
+        self._set_window_icon()
 
         self.input_path = tk.StringVar()
         self.chain_path = tk.StringVar()
@@ -1562,6 +1576,17 @@ class LiftOverZApp:
         self.cb_presets.current(1)
         self._on_preset_selected()
         self.root.after(100, self._poll_ui_queue)
+
+    def _set_window_icon(self):
+        """Значок окна и панели задач (без него Tk показывает своё перо)."""
+        path = find_asset("liftoverz.png")
+        if not path:
+            return
+        try:
+            self._window_icon = tk.PhotoImage(file=path)   # ссылка нужна, иначе картинку удалит сборщик мусора
+            self.root.iconphoto(True, self._window_icon)
+        except tk.TclError:
+            pass
 
     def _build_ui(self):
         self.main_frame = ttk.Frame(self.root, padding=12)

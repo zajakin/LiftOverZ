@@ -34,6 +34,7 @@ jobs:
             out_binary: dist/LiftOverZ.exe
             data_sep: ';'
             window_flag: --noconsole
+            icon_flag: --icon assets/liftoverz.ico
             bin_name: LiftOverZ
 
           # Консольная сборка для CLI/скриптов: exe с --noconsole (GUI-подсистема) не выводит текст в терминал
@@ -44,6 +45,7 @@ jobs:
             out_binary: dist/LiftOverZ-cli.exe
             data_sep: ';'
             window_flag: --console
+            icon_flag: --icon assets/liftoverz.ico
             bin_name: LiftOverZ-cli
 
           - os: ubuntu-latest
@@ -62,6 +64,7 @@ jobs:
             out_binary: dist/LiftOverZ
             data_sep: ':'
             window_flag: --noconsole
+            icon_flag: --icon assets/liftoverz.icns
             bin_name: LiftOverZ
 
           - os: macos-15-intel
@@ -71,6 +74,7 @@ jobs:
             out_binary: dist/LiftOverZ
             data_sep: ':'
             window_flag: --noconsole
+            icon_flag: --icon assets/liftoverz.icns
             bin_name: LiftOverZ
 
     steps:
@@ -112,7 +116,7 @@ jobs:
         run: python patch_chains.py
 
       - name: Build Standalone Executable with PyInstaller
-        run: pyinstaller --onefile ${{ matrix.window_flag }} --add-data "locales${{ matrix.data_sep }}locales" --add-data "chains${{ matrix.data_sep }}chains" --collect-all tkinterdnd2 --collect-all pyliftover --collect-all pyfaidx --name ${{ matrix.bin_name }} liftover_gui.py
+        run: pyinstaller --onefile ${{ matrix.window_flag }} ${{ matrix.icon_flag }} --add-data "assets/liftoverz.png${{ matrix.data_sep }}assets" --add-data "locales${{ matrix.data_sep }}locales" --add-data "chains${{ matrix.data_sep }}chains" --collect-all tkinterdnd2 --collect-all pyliftover --collect-all pyfaidx --name ${{ matrix.bin_name }} liftover_gui.py
 
       - name: Rename executable for Release
         run: mv ${{ matrix.out_binary }} ${{ matrix.asset_name }}
@@ -136,13 +140,15 @@ jobs:
           liftoverz --version | tee version.txt
           grep -qF "LiftOverZ ${APP_VERSION}" version.txt
           test -f /usr/share/applications/liftoverz.desktop
+          test -f /usr/share/icons/hicolor/256x256/apps/liftoverz.png
+          test -f /usr/share/icons/hicolor/scalable/apps/liftoverz.svg
           sudo apt-get remove -y liftoverz
           if command -v liftoverz; then echo "::error::liftoverz is still installed"; exit 1; fi
 
       # --- macOS: бандл LiftOverZ.app (onedir: однофайловый режим внутри .app устарел) в образе .dmg ---
       - name: Build the macOS app bundle (LiftOverZ.app)
         if: runner.os == 'macOS'
-        run: pyinstaller --windowed --noconfirm --distpath dist-app --workpath build-app --osx-bundle-identifier com.github.zajakin.liftoverz --add-data "locales:locales" --add-data "chains:chains" --collect-all tkinterdnd2 --collect-all pyliftover --collect-all pyfaidx --name LiftOverZ liftover_gui.py
+        run: pyinstaller --windowed --noconfirm --distpath dist-app --workpath build-app --osx-bundle-identifier com.github.zajakin.liftoverz --icon assets/liftoverz.icns --add-data "assets/liftoverz.png:assets" --add-data "locales:locales" --add-data "chains:chains" --collect-all tkinterdnd2 --collect-all pyliftover --collect-all pyfaidx --name LiftOverZ liftover_gui.py
 
       - name: Build the macOS installation disk image (.dmg)
         if: runner.os == 'macOS'
