@@ -13,7 +13,7 @@
 
 **LiftOverZ** is a fast, standalone, cross-platform graphical tool designed for lifting over genomic coordinates across genome assembly builds (e.g., hg19/GRCh37, hg38/GRCh38, T2T-CHM13v2, and mouse builds).
 
-It requires **no installation**, runs as a single portable executable, includes **pre-bundled UCSC chain files with selected mitochondrial fixes**, supports **Drag & Drop**, handles compressed files (`.gz`) out of the box, preserves chromosome naming styles (UCSC vs. Ensembl/NCBI), supports **optional target FASTA reference validation**, features hot-swappable multilingual support, and includes a **full Command Line Interface (CLI)** for headless server integration.
+It runs as a single portable executable **without installation** (installation packages for Windows, Linux and macOS are available too), includes **pre-bundled UCSC chain files with selected mitochondrial fixes**, supports **Drag & Drop**, handles compressed files (`.gz`) out of the box, preserves chromosome naming styles (UCSC vs. Ensembl/NCBI), supports **optional target FASTA reference validation**, features hot-swappable multilingual support, and includes a **full Command Line Interface (CLI)** for headless server integration.
 
 ---
 
@@ -25,13 +25,14 @@ It requires **no installation**, runs as a single portable executable, includes 
 
 ### Key Features
 
-* **Zero Installation / 100% Portable:** Single executable running out of the box on Windows 11/10, Linux, and macOS.
+* **Portable or Installed:** A single executable that runs out of the box on Windows 11/10, Linux and macOS, or an installation package for each system (Windows installer and Chocolatey, Debian/Ubuntu `.deb`, macOS disk image) - see [Downloads & Installation](#downloads--installation).
 * **Native Cross-Platform Binaries:**
   * Windows (`LiftOverZ-windows.exe`)
   * Windows console build for terminals and scripts (`LiftOverZ-cli-windows.exe`)
   * Linux x86_64 (`LiftOverZ-linux`)
   * macOS Apple Silicon M1/M2/M3/M4 (`LiftOverZ-macos-arm64`)
   * macOS Intel x86_64 (`LiftOverZ-macos-intel`)
+  * Installation versions: `LiftOverZ-windows-installation.exe`, `LiftOverZ-linux-installation.deb`, `LiftOverZ-macos-arm64-installation.dmg`, `LiftOverZ-macos-intel-installation.dmg`
 * **Pre-bundled & Selected Chain Fixes:** Popular human and mouse assembly chains are embedded directly into the binary. `patch_chains.py` downloads missing UCSC chains, validates the files, and patches by both source-contig name and length. It treats legacy hg19 `chrM` (mapped per the MITOMAP Yoruba-to-rCRS table) separately from current hg19 `chrMT`; the latter gets a direct rCRS identity map to hg38 `chrM`. Human chains involving hs1 keep their official mitochondrial alignment rather than receiving an unverified synthetic identity map.
 * **Mitochondrial Reference Recognition:** The three human mitochondrial sequences (rCRS, Yoruba, CHM13) are bundled, so the sequence an input file actually uses is recognised from its `REF` alleles (or header/name) instead of being guessed from the contig name, and its coordinates are translated with a MITOMAP-consistent alignment.
 * **Link to the UCSC Chain Catalog:** Need another assembly pair? The GUI contains a link to <https://hgdownload.soe.ucsc.edu/goldenPath> (chains live in `<assembly>/liftOver/`, e.g. `hg19/liftOver/hg19ToHg38.over.chain.gz`). Download the file and drop it onto the chain field, or use **Browse...**.
@@ -47,6 +48,23 @@ It requires **no installation**, runs as a single portable executable, includes 
 * **Transparent Gzip / BGZF Compression:** Reads `.gz` / `.bgz` (detected by file signature, not by extension) without pre-decompression. Output files ending in `.gz` or `.bgz` are written as true **BGZF** (block-gzip, built in, no extra dependencies), so they can be indexed directly with `tabix -p vcf out.vcf.gz` or `bcftools index`.
 * **Unmapped Records Audit:** Exports unmapped records (including malformed lines and records whose `REF` crosses an alignment gap) into a dedicated `.unmapped` file for downstream verification.
 * **Extensible Internationalization (i18n):** Shipped with 10 languages (English, Russian, Latvian, German, Spanish, Lithuanian, Estonian, Chinese, Hindi, Arabic) with automatic OS language detection.
+
+---
+
+### Downloads & Installation
+
+The links below always download the latest version; all versions are on the [Releases](https://github.com/zajakin/LiftOverZ/releases) page.
+
+| System | Without installation | With installation |
+| :--- | :--- | :--- |
+| **Windows** | [`LiftOverZ-windows.exe`](https://github.com/zajakin/LiftOverZ/releases/latest/download/LiftOverZ-windows.exe) (window) and [`LiftOverZ-cli-windows.exe`](https://github.com/zajakin/LiftOverZ/releases/latest/download/LiftOverZ-cli-windows.exe) (console, for scripts) | [`LiftOverZ-windows-installation.exe`](https://github.com/zajakin/LiftOverZ/releases/latest/download/LiftOverZ-windows-installation.exe) - installs both programs into `Program Files\LiftOverZ` with Start menu and desktop shortcuts; remove it in *Settings → Apps* |
+| **Windows (Chocolatey)** | `choco install liftoverz.portable` | `choco install liftoverz` |
+| **Linux x86_64** | [`LiftOverZ-linux`](https://github.com/zajakin/LiftOverZ/releases/latest/download/LiftOverZ-linux) | [`LiftOverZ-linux-installation.deb`](https://github.com/zajakin/LiftOverZ/releases/latest/download/LiftOverZ-linux-installation.deb) - `sudo apt install ./LiftOverZ-linux-installation.deb`; then run `liftoverz` or use the *LiftOverZ* menu entry |
+| **macOS Apple Silicon** | [`LiftOverZ-macos-arm64`](https://github.com/zajakin/LiftOverZ/releases/latest/download/LiftOverZ-macos-arm64) | [`LiftOverZ-macos-arm64-installation.dmg`](https://github.com/zajakin/LiftOverZ/releases/latest/download/LiftOverZ-macos-arm64-installation.dmg) - drag *LiftOverZ* onto *Applications* |
+| **macOS Intel** | [`LiftOverZ-macos-intel`](https://github.com/zajakin/LiftOverZ/releases/latest/download/LiftOverZ-macos-intel) | [`LiftOverZ-macos-intel-installation.dmg`](https://github.com/zajakin/LiftOverZ/releases/latest/download/LiftOverZ-macos-intel-installation.dmg) |
+
+* **Command line in the installed versions:** Windows - `"C:\Program Files\LiftOverZ\LiftOverZ-cli.exe"`; both Chocolatey packages also add the commands `LiftOverZ` (window) and `LiftOverZ-cli` (console) to `PATH`. Linux - `liftoverz` (without arguments it opens the window). macOS - `/Applications/LiftOverZ.app/Contents/MacOS/LiftOverZ --help`.
+* **Checksums:** every release contains [`SHA256SUMS.txt`](https://github.com/zajakin/LiftOverZ/releases/latest/download/SHA256SUMS.txt). Check a download with `sha256sum -c SHA256SUMS.txt --ignore-missing` (Linux), `shasum -a 256 -c SHA256SUMS.txt --ignore-missing` (macOS) or `Get-FileHash <file> -Algorithm SHA256` (Windows PowerShell; compare with the line in `SHA256SUMS.txt`).
 
 ---
 
@@ -204,8 +222,9 @@ LiftOverZ fully supports headless execution. If you pass any command-line argume
 ### Running the Downloaded Binaries
 
 * **Linux / macOS:** GitHub release assets do not keep the executable bit — run `chmod +x LiftOverZ-linux` (or `LiftOverZ-macos-*`) once.
-* **macOS:** the binaries are not code-signed or notarized. On first launch use right-click -> *Open*, or run `xattr -d com.apple.quarantine LiftOverZ-macos-*`.
-* **Linux:** the binary is built on Ubuntu 24.04 and needs a similarly recent glibc; on older distributions run from source (`python liftover_gui.py`).
+* **macOS:** the binaries and `LiftOverZ.app` are not signed with a developer certificate or notarized. On first launch use right-click -> *Open*, or run `xattr -d com.apple.quarantine LiftOverZ-macos-*` (for the installed app: `xattr -dr com.apple.quarantine /Applications/LiftOverZ.app`).
+* **Windows:** the programs and the installer are not code-signed, so SmartScreen may show a warning: *More info* -> *Run anyway*.
+* **Linux:** the binary and the `.deb` package are built on Ubuntu 24.04 and need a similarly recent glibc; on older distributions run from source (`python liftover_gui.py`).
 
 ---
 
@@ -272,6 +291,13 @@ pyinstaller --onefile --noconsole \
 *(On Windows, replace `:locales` and `:chains` with `;locales` and `;chains` in `--add-data`)*
 *(To get a Windows executable that prints to the terminal and can be used in scripts, build it with `--console` instead of `--noconsole` and `--name LiftOverZ-cli`; this is what the release workflow does for `LiftOverZ-cli-windows.exe`.)*
 
+### Releases & Packaging
+
+* The workflow `.github/workflows/build.yml` runs the tests and builds all files for every push and pull request. The installation versions are made by the scripts in `packaging/`: `build_deb.sh` (Debian package), `build_dmg.sh` (macOS disk image with `LiftOverZ.app`) and `installer.nsi` (NSIS installer from the two Windows programs). Every installation package is installed, started with `--version` and removed again in CI.
+* Pushing a tag `vX.Y.Z` (it must match `__version__` in `liftover_gui.py`) creates a **draft** release with all files and `SHA256SUMS.txt`. The file names contain no version, so the `releases/latest/download/...` links above always point to the newest release.
+* Publishing the draft starts `.github/workflows/chocolatey.yml`: it fills in the URLs and SHA-256 sums of the release files, packs the Chocolatey packages `liftoverz` (installer) and `liftoverz.portable` (single-file programs), tests installing and uninstalling them and pushes them to Chocolatey when the repository secret `CHOCO_API_KEY` exists. It can also be started by hand for an existing tag (*Run workflow*; with *push* switched off it only builds and tests the packages).
+* Chocolatey versions are immutable: once a version is published there, do not delete and re-create its tag or replace the release files (their checksums are fixed in the package) - release a new version instead.
+
 ---
 
 <a name="русский"></a>
@@ -279,7 +305,7 @@ pyinstaller --onefile --noconsole \
 
 **LiftOverZ** — это быстрый автономный кроссплатформенный графический инструмент для переноса (liftover) геномных координат между сборками референсного генома (hg19/GRCh37, hg38/GRCh38, T2T-CHM13v2, а также сборками генома мыши).
 
-Программа **не требует установки**, поставляется в виде одного портативного исполняемого файла, содержит **встроенные chain-файлы UCSC с выборочными исправлениями митохондриальных выравниваний**, поддерживает **Drag & Drop**, напрямую работает со сжатыми архивами (`.gz`), сохраняет нотацию хромосом (Ensembl против UCSC), автоматически сортирует координаты, поддерживает **опциональную строгую валидацию по целевой FASTA**, включает 10 языков интерфейса и имеет **полноценную поддержку командной строки (CLI)** для автоматизации.
+Программа работает **без установки** как один портативный исполняемый файл (есть и установочные пакеты для Windows, Linux и macOS), содержит **встроенные chain-файлы UCSC с выборочными исправлениями митохондриальных выравниваний**, поддерживает **Drag & Drop**, напрямую работает со сжатыми архивами (`.gz`), сохраняет нотацию хромосом (Ensembl против UCSC), автоматически сортирует координаты, поддерживает **опциональную строгую валидацию по целевой FASTA**, включает 10 языков интерфейса и имеет **полноценную поддержку командной строки (CLI)** для автоматизации.
 
 ---
 
@@ -291,13 +317,14 @@ pyinstaller --onefile --noconsole \
 
 ### Основные возможности
 
-* **Полная портативность:** Один исполняемый файл без внешних зависимостей. Запускается без инсталлятора на Windows 11/10, Linux и macOS.
+* **Без установки или с установкой:** Один исполняемый файл без внешних зависимостей запускается без инсталлятора на Windows 11/10, Linux и macOS; для каждой системы есть и установочный вариант (установщик Windows и Chocolatey, пакет `.deb` для Debian/Ubuntu, образ диска macOS) — см. [Загрузка и установка](#загрузка-и-установка).
 * **Нативные бинарники под все платформы:**
   * Windows (`LiftOverZ-windows.exe`)
   * Windows, консольная версия для терминала и скриптов (`LiftOverZ-cli-windows.exe`)
   * Linux x86_64 (`LiftOverZ-linux`)
   * macOS на процессорах Apple Silicon M1/M2/M3/M4 (`LiftOverZ-macos-arm64`)
   * macOS на процессорах Intel (`LiftOverZ-macos-intel`)
+  * Установочные версии: `LiftOverZ-windows-installation.exe`, `LiftOverZ-linux-installation.deb`, `LiftOverZ-macos-arm64-installation.dmg`, `LiftOverZ-macos-intel-installation.dmg`
 * **Встроенные цепочки UCSC и выборочные исправления:** Популярные цепочки для человека и мыши включены в программу. Скрипт `patch_chains.py` скачивает недостающие цепочки UCSC, проверяет файлы и применяет патчи с учётом имени и длины исходного контига. Устаревший hg19 `chrM` (переносится по таблице MITOMAP Yoruba → rCRS) обрабатывается отдельно от актуального hg19 `chrMT`; для последнего задаётся прямое соответствие rCRS -> hg38 `chrM`. Для цепочек с hs1 сохраняется официальное митохондриальное выравнивание, а не добавляется неподтверждённое тождественное сопоставление.
 * **Распознавание митохондриального референса:** В программу встроены три последовательности мтДНК человека (rCRS, Yoruba, CHM13), поэтому последовательность, которую на самом деле использует входной файл, определяется по его `REF`-аллелям (или по заголовку и имени), а не угадывается по имени контига; координаты переносятся по выравниванию, согласованному с MITOMAP.
 * **Ссылка на каталог chain-файлов UCSC:** Нужна другая пара сборок? В программе есть ссылка на <https://hgdownload.soe.ucsc.edu/goldenPath> (цепочки лежат в `<сборка>/liftOver/`, например `hg19/liftOver/hg19ToHg38.over.chain.gz`). Скачайте файл и перетащите его в поле chain-файла либо нажмите **Обзор...**.
@@ -316,6 +343,23 @@ pyinstaller --onefile --noconsole \
 * **Прозрачная работа с Gzip / BGZF:** Чтение `.gz` / `.bgz` (определяется по сигнатуре файла, а не по расширению) без предварительной распаковки. Выходные файлы с расширением `.gz` или `.bgz` записываются как настоящий **BGZF** (блочный gzip, реализован встроенно, без дополнительных зависимостей), поэтому их можно сразу индексировать командами `tabix -p vcf out.vcf.gz` или `bcftools index`.
 * **Аудит неперенесённых строк:** Запись пропущенных строк (включая некорректные и те, у которых `REF` пересекает разрыв выравнивания) в файл `.unmapped` для последующего контроля. Выходной файл и служебные файлы защищены от случайной перезаписи входных данных.
 * **Мультиязычность (i18n):** Встроенная поддержка 10 языков (английский, русский, латышский, немецкий, испанский, литовский, эстонский, китайский, хинди, арабский) с автоопределением языка системы.
+
+---
+
+### Загрузка и установка
+
+Ссылки ниже всегда скачивают последнюю версию; все версии — на странице [Releases](https://github.com/zajakin/LiftOverZ/releases).
+
+| Система | Без установки | С установкой |
+| :--- | :--- | :--- |
+| **Windows** | [`LiftOverZ-windows.exe`](https://github.com/zajakin/LiftOverZ/releases/latest/download/LiftOverZ-windows.exe) (окно) и [`LiftOverZ-cli-windows.exe`](https://github.com/zajakin/LiftOverZ/releases/latest/download/LiftOverZ-cli-windows.exe) (консоль, для скриптов) | [`LiftOverZ-windows-installation.exe`](https://github.com/zajakin/LiftOverZ/releases/latest/download/LiftOverZ-windows-installation.exe) — ставит обе программы в `Program Files\LiftOverZ` с ярлыками в «Пуске» и на Рабочем столе; удаляется в *Параметры → Приложения* |
+| **Windows (Chocolatey)** | `choco install liftoverz.portable` | `choco install liftoverz` |
+| **Linux x86_64** | [`LiftOverZ-linux`](https://github.com/zajakin/LiftOverZ/releases/latest/download/LiftOverZ-linux) | [`LiftOverZ-linux-installation.deb`](https://github.com/zajakin/LiftOverZ/releases/latest/download/LiftOverZ-linux-installation.deb) — `sudo apt install ./LiftOverZ-linux-installation.deb`, затем команда `liftoverz` или пункт меню *LiftOverZ* |
+| **macOS Apple Silicon** | [`LiftOverZ-macos-arm64`](https://github.com/zajakin/LiftOverZ/releases/latest/download/LiftOverZ-macos-arm64) | [`LiftOverZ-macos-arm64-installation.dmg`](https://github.com/zajakin/LiftOverZ/releases/latest/download/LiftOverZ-macos-arm64-installation.dmg) — перетащите *LiftOverZ* в *Программы* |
+| **macOS Intel** | [`LiftOverZ-macos-intel`](https://github.com/zajakin/LiftOverZ/releases/latest/download/LiftOverZ-macos-intel) | [`LiftOverZ-macos-intel-installation.dmg`](https://github.com/zajakin/LiftOverZ/releases/latest/download/LiftOverZ-macos-intel-installation.dmg) |
+
+* **Командная строка в установленных версиях:** Windows — `"C:\Program Files\LiftOverZ\LiftOverZ-cli.exe"`; оба пакета Chocolatey добавляют в `PATH` команды `LiftOverZ` (окно) и `LiftOverZ-cli` (консоль). Linux — `liftoverz` (без аргументов открывает окно). macOS — `/Applications/LiftOverZ.app/Contents/MacOS/LiftOverZ --help`.
+* **Контрольные суммы:** в каждом релизе есть [`SHA256SUMS.txt`](https://github.com/zajakin/LiftOverZ/releases/latest/download/SHA256SUMS.txt). Проверка: `sha256sum -c SHA256SUMS.txt --ignore-missing` (Linux), `shasum -a 256 -c SHA256SUMS.txt --ignore-missing` (macOS) или `Get-FileHash <файл> -Algorithm SHA256` (Windows PowerShell; сравните со строкой в `SHA256SUMS.txt`).
 
 ---
 
@@ -471,8 +515,9 @@ LiftOverZ полностью поддерживает работу в терми
 ### Запуск скачанных бинарников
 
 * **Linux / macOS:** файлы релизов GitHub не сохраняют бит исполнения — один раз выполните `chmod +x LiftOverZ-linux` (или `LiftOverZ-macos-*`).
-* **macOS:** бинарники не подписаны и не нотаризованы. При первом запуске используйте правый клик -> *Открыть* или выполните `xattr -d com.apple.quarantine LiftOverZ-macos-*`.
-* **Linux:** бинарник собран на Ubuntu 24.04 и требует достаточно свежей glibc; на старых дистрибутивах запускайте из исходников (`python liftover_gui.py`).
+* **macOS:** бинарники и `LiftOverZ.app` не подписаны сертификатом разработчика и не нотаризованы. При первом запуске используйте правый клик -> *Открыть* или выполните `xattr -d com.apple.quarantine LiftOverZ-macos-*` (для установленного приложения: `xattr -dr com.apple.quarantine /Applications/LiftOverZ.app`).
+* **Windows:** программы и установщик не подписаны, поэтому SmartScreen может показать предупреждение: *Подробнее* -> *Выполнить в любом случае*.
+* **Linux:** бинарник и пакет `.deb` собраны на Ubuntu 24.04 и требуют достаточно свежей glibc; на старых дистрибутивах запускайте из исходников (`python liftover_gui.py`).
 
 ---
 
@@ -538,3 +583,10 @@ pyinstaller --onefile --noconsole \
 ```
 *(В Windows замените разделители двоеточия `:locales` и `:chains` на точку с запятой `;locales` и `;chains` в `--add-data`)*
 *(Чтобы получить exe для Windows, который выводит текст в терминал и годится для скриптов, соберите его с `--console` вместо `--noconsole` и `--name LiftOverZ-cli`; именно так release-workflow собирает `LiftOverZ-cli-windows.exe`.)*
+
+### Выпуск релиза и пакеты
+
+* Workflow `.github/workflows/build.yml` при каждом push и pull request запускает тесты и собирает все файлы. Установочные версии делают скрипты из `packaging/`: `build_deb.sh` (пакет Debian), `build_dmg.sh` (образ диска macOS с `LiftOverZ.app`) и `installer.nsi` (установщик NSIS из двух программ для Windows). Каждый установочный пакет в CI устанавливается, запускается с `--version` и удаляется.
+* Push тега `vX.Y.Z` (он должен совпадать с `__version__` в `liftover_gui.py`) создаёт **черновик** релиза со всеми файлами и `SHA256SUMS.txt`. В именах файлов нет версии, поэтому ссылки `releases/latest/download/...` выше всегда ведут на последний релиз.
+* Публикация черновика запускает `.github/workflows/chocolatey.yml`: он подставляет ссылки и SHA-256 файлов релиза, собирает пакеты Chocolatey `liftoverz` (установщик) и `liftoverz.portable` (однофайловые программы), проверяет их установку и удаление и публикует их в Chocolatey, если в репозитории есть секрет `CHOCO_API_KEY`. Его можно запустить и вручную для существующего тега (*Run workflow*; с выключенным *push* пакеты только собираются и проверяются).
+* Версии в Chocolatey неизменяемы: после публикации версии там нельзя удалять и пересоздавать её тег или заменять файлы релиза (их контрольные суммы записаны в пакет) — выпускайте новую версию.

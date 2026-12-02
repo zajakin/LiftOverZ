@@ -1,0 +1,141 @@
+name: Publish Chocolatey packages
+
+# Запускается ПОСЛЕ публикации GitHub Release (черновик публикуется вручную), потому что Chocolatey
+# проверяет пакет, скачивая файлы по ссылкам на релиз, а у черновика эти ссылки недоступны.
+# Пакеты: liftoverz (установщик LiftOverZ-windows-installation.exe) и liftoverz.portable
+# (однофайловые LiftOverZ-windows.exe и LiftOverZ-cli-windows.exe). Версии в Chocolatey неизменяемы:
+# после публикации тег и файлы релиза пересоздавать нельзя — только выпускать новую версию.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish (e.g. v1.0.3)'
+        required: true
+      push:
+        description: 'Push the packages to Chocolatey (off: build and test the packages only)'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  chocolatey:
+    # Предрелизы в Chocolatey не публикуем.
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.release.prerelease }}
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: liftoverz
+            dir: chocolatey
+            assets: 'LiftOverZ-windows-installation.exe'
+          - id: liftoverz.portable
+            dir: chocolatey/portable
+            assets: 'LiftOverZ-windows.exe LiftOverZ-cli-windows.exe'
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      HAS_CHOCO_KEY: ${{ secrets.CHOCO_API_KEY != '' }}
+      DO_PUSH: ${{ github.event_name != 'workflow_dispatch' || inputs.push }}
+      PKG_ID: ${{ matrix.id }}
+      PKG_DIR: ${{ matrix.dir }}
+      PKG_ASSETS: ${{ matrix.assets }}
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v5
+
+    - name: Resolve release tag and version
+      env:
+        RELEASE_TAG: ${{ github.event.release.tag_name }}
+        INPUT_TAG: ${{ github.event.inputs.tag }}
+      run: |
+        $tag = $env:RELEASE_TAG
+        if ([string]::IsNullOrWhiteSpace($tag)) { $tag = $env:INPUT_TAG }
+        if ([string]::IsNullOrWhiteSpace($tag)) { throw "Release tag is not defined." }
+        $ver = $tag.TrimStart('v')
+        "TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+        "VER=$ver" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+        "CHOCO_VER=$($ver.Replace('-', '.'))" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+        Write-Host "Release $tag (version $ver), package $($env:PKG_ID)"
+
+    - name: Download the released files and fill in the package templates
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        # Имена файлов релиза — без версии; ссылка в пакете всё равно ведёт на файл этого тега.
+        $nuspec = "$($env:PKG_DIR)/$($env:PKG_ID).nuspec"
+        $install = "$($env:PKG_DIR)/tools/chocolateyInstall.ps1"
+        $script = Get-Content $install -Raw
+        foreach ($asset in $env:PKG_ASSETS.Split(' ', [System.StringSplitOptions]::RemoveEmptyEntries)) {
+          gh release download $env:TAG --repo $env:GITHUB_REPOSITORY --pattern $asset --clobber
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path $asset)) { throw "Asset $asset was not found in release $($env:TAG)" }
+          $hash = (Get-FileHash $asset -Algorithm SHA256).Hash
+          $url = "https://github.com/$($env:GITHUB_REPOSITORY)/releases/download/$($env:TAG)/$asset"
+          Write-Host "$asset  SHA256 $hash  $url"
+          # Литеральная замена, а не регулярное выражение: '[[...]]' в -replace означало бы класс символов.
+          $script = $script.Replace("[[URL:$asset]]", $url).Replace("[[SHA256:$asset]]", $hash)
+        }
+        Set-Content $install $script -Encoding UTF8 -NoNewline
+        # [[TAG]] — тег релиза: снимок окна в описании берётся из той же версии (jsDelivr).
+        (Get-Content $nuspec -Raw).Replace('[[VERSION]]', $env:CHOCO_VER).Replace('[[TAG]]', $env:TAG) | Set-Content $nuspec -Encoding UTF8 -NoNewline
+        foreach ($f in @($nuspec, $install)) {
+          if ((Get-Content $f -Raw) -match '\[\[[A-Z0-9]+(:[^\]]+)?\]\]') { throw "Unresolved placeholder in $f" }
+        }
+        "NUSPEC=$nuspec" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+        Write-Host "Package $($env:PKG_ID) $($env:CHOCO_VER)"
+
+    - name: Pack
+      run: |
+        New-Item -ItemType Directory -Path pkg -Force | Out-Null
+        choco pack $env:NUSPEC --outputdirectory pkg
+        if ($LASTEXITCODE -ne 0) { throw "choco pack failed" }
+        Get-ChildItem pkg
+
+    - name: Test install and uninstall from the local package
+      run: |
+        $source = (Resolve-Path pkg).Path
+        choco install $env:PKG_ID --source "$source" --version $env:CHOCO_VER -y --no-progress
+        if ($LASTEXITCODE -ne 0) { throw "choco install failed" }
+        if ($env:PKG_ID -eq 'liftoverz.portable') {
+          $app = Join-Path $env:ChocolateyInstall 'lib\liftoverz.portable\tools'
+          foreach ($f in 'LiftOverZ.exe', 'LiftOverZ-cli.exe', 'LiftOverZ.exe.gui') {
+            if (-not (Test-Path (Join-Path $app $f))) { throw "$f is missing in $app" }
+          }
+        } else {
+          $dir = Join-Path $env:ProgramFiles 'LiftOverZ'
+          foreach ($f in 'LiftOverZ.exe', 'LiftOverZ-cli.exe', 'uninstall.exe') {
+            if (-not (Test-Path (Join-Path $dir $f))) { throw "$f is missing in $dir" }
+          }
+        }
+        # In both packages the console command works through a Chocolatey shim.
+        $shim = Join-Path $env:ChocolateyInstall 'bin\LiftOverZ-cli.exe'
+        $out = & $shim --version
+        Write-Host $out
+        if ("$out" -notmatch [regex]::Escape("LiftOverZ $($env:VER)")) { throw "Unexpected output of LiftOverZ-cli --version: $out" }
+        if (-not (Test-Path (Join-Path $env:ChocolateyInstall 'bin\LiftOverZ.exe'))) { throw "The LiftOverZ shim is missing" }
+        choco uninstall $env:PKG_ID -y --no-progress
+        if ($LASTEXITCODE -ne 0) { throw "choco uninstall failed" }
+        if (Test-Path $shim) { throw "The LiftOverZ-cli shim was not removed" }
+        if ($env:PKG_ID -eq 'liftoverz' -and (Test-Path (Join-Path $env:ProgramFiles 'LiftOverZ\LiftOverZ.exe'))) { throw "LiftOverZ.exe was not removed" }
+
+    - name: Upload package artifact
+      uses: actions/upload-artifact@v7
+      with:
+        name: chocolatey-${{ matrix.id }}
+        path: pkg/*.nupkg
+        retention-days: 30
+
+    - name: Push to Chocolatey (if the API key is configured)
+      if: ${{ env.HAS_CHOCO_KEY == 'true' && env.DO_PUSH == 'true' }}
+      env:
+        CHOCO_API_KEY: ${{ secrets.CHOCO_API_KEY }}
+      run: |
+        $pkg = (Get-ChildItem pkg/*.nupkg | Select-Object -First 1).FullName
+        choco push $pkg --api-key $env:CHOCO_API_KEY --source https://push.chocolatey.org/
+        if ($LASTEXITCODE -ne 0) { throw "choco push failed" }

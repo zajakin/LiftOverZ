@@ -222,4 +222,12 @@ __marimo__/
 .Rhistory
 LiftOverZ.Rproj
 data
+PLAN.md
+
+# Сборка установочных версий (CI): бандл macOS, файлы для установщика Windows, готовые пакеты
+dist-app/
+build-app/
+/win/
+/win-artifacts/
+LiftOverZ-*-installation.*
 

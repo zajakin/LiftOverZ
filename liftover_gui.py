@@ -2047,7 +2047,11 @@ def run_cli(args):
 if __name__ == "__main__":
     import argparse
 
-    if len(sys.argv) > 1:
+    # Finder на старых версиях macOS передаёт приложению служебный аргумент -psn_<номер процесса>:
+    # без фильтра запуск LiftOverZ.app двойным щелчком ушёл бы в режим командной строки.
+    cli_args = [a for a in sys.argv[1:] if not a.startswith('-psn_')]
+
+    if cli_args:
         parser = argparse.ArgumentParser(
             description="LiftOverZ - Standalone Genomic Coordinate Converter",
             formatter_class=argparse.RawTextHelpFormatter
@@ -2063,7 +2067,7 @@ if __name__ == "__main__":
         parser.add_argument("--no-unmapped", action="store_true", help="Do not save unmapped records to a .unmapped file")
         parser.add_argument("--lang", default="en", help="Language code for logs (en, ru, zh, hi, es, ar, etc.) (default: en)")
         
-        args = parser.parse_args()
+        args = parser.parse_args(cli_args)
         run_cli(args)
     elif not HAS_TK:
         print("Tkinter / tkinterdnd2 are not available: the graphical mode cannot start. "

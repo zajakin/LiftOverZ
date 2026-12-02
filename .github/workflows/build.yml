@@ -12,6 +12,9 @@ on:
 permissions:
   contents: read
 
+# Файлы релиза — без номера версии, поэтому ссылки releases/latest/download/<файл> всегда ведут на
+# последнюю версию. Версии без установки: LiftOverZ-windows.exe, LiftOverZ-cli-windows.exe,
+# LiftOverZ-linux, LiftOverZ-macos-*. Версии с установкой: LiftOverZ-*-installation.{exe,deb,dmg}.
 jobs:
   build:
     name: Build on ${{ matrix.os }} (${{ matrix.arch_label }})
@@ -46,6 +49,7 @@ jobs:
           - os: ubuntu-latest
             arch_label: x64
             asset_name: LiftOverZ-linux
+            installation_name: LiftOverZ-linux-installation.deb
             out_binary: dist/LiftOverZ
             data_sep: ':'
             window_flag: --noconsole
@@ -54,6 +58,7 @@ jobs:
           - os: macos-latest
             arch_label: arm64-apple-silicon
             asset_name: LiftOverZ-macos-arm64
+            installation_name: LiftOverZ-macos-arm64-installation.dmg
             out_binary: dist/LiftOverZ
             data_sep: ':'
             window_flag: --noconsole
@@ -62,6 +67,7 @@ jobs:
           - os: macos-15-intel
             arch_label: x86_64-intel
             asset_name: LiftOverZ-macos-intel
+            installation_name: LiftOverZ-macos-intel-installation.dmg
             out_binary: dist/LiftOverZ
             data_sep: ':'
             window_flag: --noconsole
@@ -87,12 +93,12 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Check that the release tag matches __version__
-        if: startsWith(github.ref, 'refs/tags/')
+      - name: Determine the version (and check it against the release tag)
         run: |
           VERSION=$(python -c "import re; print(re.search(r'__version__\s*=\s*\"([^\"]+)\"', open('liftover_gui.py', encoding='utf-8').read()).group(1))")
-          echo "Tag: ${GITHUB_REF_NAME} | __version__: v${VERSION}"
-          if [ "v${VERSION}" != "${GITHUB_REF_NAME}" ]; then
+          echo "APP_VERSION=${VERSION}" >> "$GITHUB_ENV"
+          echo "Version: ${VERSION}"
+          if [[ "${GITHUB_REF}" == refs/tags/* && "v${VERSION}" != "${GITHUB_REF_NAME}" ]]; then
             echo "::error::Tag ${GITHUB_REF_NAME} does not match __version__ in liftover_gui.py (v${VERSION})"
             exit 1
           fi
@@ -118,9 +124,117 @@ jobs:
           path: ${{ matrix.asset_name }}
           retention-days: 1
 
+      # --- Linux: установочный пакет .deb (/usr/bin/liftoverz и ярлык в меню) ---
+      - name: Build the Linux installation package (.deb)
+        if: runner.os == 'Linux'
+        run: bash packaging/build_deb.sh "${{ matrix.asset_name }}" "${APP_VERSION}" "${{ matrix.installation_name }}"
+
+      - name: Check the .deb (install, run, remove)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y "./${{ matrix.installation_name }}"
+          liftoverz --version | tee version.txt
+          grep -qF "LiftOverZ ${APP_VERSION}" version.txt
+          test -f /usr/share/applications/liftoverz.desktop
+          sudo apt-get remove -y liftoverz
+          if command -v liftoverz; then echo "::error::liftoverz is still installed"; exit 1; fi
+
+      # --- macOS: бандл LiftOverZ.app (onedir: однофайловый режим внутри .app устарел) в образе .dmg ---
+      - name: Build the macOS app bundle (LiftOverZ.app)
+        if: runner.os == 'macOS'
+        run: pyinstaller --windowed --noconfirm --distpath dist-app --workpath build-app --osx-bundle-identifier com.github.zajakin.liftoverz --add-data "locales:locales" --add-data "chains:chains" --collect-all tkinterdnd2 --collect-all pyliftover --collect-all pyfaidx --name LiftOverZ liftover_gui.py
+
+      - name: Build the macOS installation disk image (.dmg)
+        if: runner.os == 'macOS'
+        run: bash packaging/build_dmg.sh dist-app/LiftOverZ.app "${APP_VERSION}" "${{ matrix.installation_name }}"
+
+      - name: Check the .dmg (mount, run, unmount)
+        if: runner.os == 'macOS'
+        run: |
+          MNT="$(mktemp -d)"
+          hdiutil attach -nobrowse -readonly -mountpoint "$MNT" "${{ matrix.installation_name }}"
+          test -L "$MNT/Applications"
+          "$MNT/LiftOverZ.app/Contents/MacOS/LiftOverZ" --version | tee version.txt
+          grep -qF "LiftOverZ ${APP_VERSION}" version.txt
+          hdiutil detach "$MNT"
+
+      - name: Upload the installation package
+        if: matrix.installation_name != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.installation_name }}
+          path: ${{ matrix.installation_name }}
+          retention-days: 1
+
+  # --- Windows: установщик NSIS из двух однофайловых сборок (графической и консольной) ---
+  windows-installer:
+    name: Build the Windows installer
+    needs: build
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Download the Windows executables
+        uses: actions/download-artifact@v5
+        with:
+          pattern: LiftOverZ-*windows.exe
+          path: win-artifacts
+          merge-multiple: true
+
+      - name: Determine the version
+        run: |
+          $m = Select-String -Path liftover_gui.py -Pattern '__version__\s*=\s*"([^"]+)"' | Select-Object -First 1
+          $ver = $m.Matches[0].Groups[1].Value
+          if ([string]::IsNullOrWhiteSpace($ver)) { throw "__version__ was not found in liftover_gui.py" }
+          "APP_VERSION=$ver" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Version: $ver"
+
+      - name: Install NSIS
+        run: |
+          choco install nsis -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "NSIS was not installed" }
+          "C:\Program Files (x86)\NSIS" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: Build the installer
+        run: |
+          New-Item -ItemType Directory -Path win -Force | Out-Null
+          Copy-Item win-artifacts/LiftOverZ-windows.exe win/LiftOverZ.exe
+          Copy-Item win-artifacts/LiftOverZ-cli-windows.exe win/LiftOverZ-cli.exe
+          makensis "-DAPP_VERSION=$($env:APP_VERSION)" packaging/installer.nsi
+          if ($LASTEXITCODE -ne 0) { throw "makensis failed" }
+          Get-Item LiftOverZ-windows-installation.exe
+
+      - name: Check the installer (silent install, run, uninstall)
+        run: |
+          $p = Start-Process -FilePath .\LiftOverZ-windows-installation.exe -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Installer exit code $($p.ExitCode)" }
+          $dir = Join-Path $env:ProgramFiles 'LiftOverZ'
+          foreach ($f in 'LiftOverZ.exe', 'LiftOverZ-cli.exe', 'LICENSE.txt', 'uninstall.exe') {
+            if (-not (Test-Path (Join-Path $dir $f))) { throw "$f is missing in $dir" }
+          }
+          $out = & (Join-Path $dir 'LiftOverZ-cli.exe') --version
+          Write-Host $out
+          if ("$out" -notmatch [regex]::Escape("LiftOverZ $($env:APP_VERSION)")) { throw "Unexpected output of --version: $out" }
+          # _?= must be the last argument and without quotes, even with spaces in the path.
+          $u = Start-Process -FilePath (Join-Path $dir 'uninstall.exe') -ArgumentList '/S', "_?=$dir" -Wait -PassThru
+          if ($u.ExitCode -ne 0) { throw "Uninstaller exit code $($u.ExitCode)" }
+          if (Test-Path (Join-Path $dir 'LiftOverZ.exe')) { throw "LiftOverZ.exe was not removed" }
+          if (Test-Path 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\LiftOverZ') { throw "The uninstall registry key was not removed" }
+
+      - name: Upload the installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: LiftOverZ-windows-installation.exe
+          path: LiftOverZ-windows-installation.exe
+          retention-days: 1
+
   release:
     name: Publish GitHub Release
-    needs: build
+    needs: [build, windows-installer]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -132,6 +246,13 @@ jobs:
           path: release_assets
           merge-multiple: true
 
+      - name: Checksums (SHA256SUMS.txt)
+        run: |
+          cd release_assets
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      # Черновик публикуется вручную; после публикации workflow chocolatey.yml собирает пакеты Chocolatey
       - name: Create GitHub Release and Upload Assets
         uses: softprops/action-gh-release@v3
         with:
