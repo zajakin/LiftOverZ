@@ -60,6 +60,7 @@
   "log_mt_fasta_unknown": "BRĪDINĀJUMS: mērķa FASTA mitohondriālais kontigs {chrom} neatbilst nevienai iebūvētajai referencei (rCRS, Yoruba, CHM13); mitohondriālie ieraksti tiek konvertēti tikai ar chain failu.",
   "log_mt_ref_swapped": "Mitohondriālā DNS: {count} ierakstos REF un ALT apmainīti pēc jaunās asamblejas iebūvētās references sekvences (tags LIFTOVER_SWAPPED).",
   "log_mt_ref_rejected": "Mitohondriālā DNS: ieraksti, kas neatbilst jaunās asamblejas iebūvētajai references sekvencei ({count}), ierakstīti failā {file}.",
+  "log_mt_block_split": "Mitohondriālā DNS: gVCF references bloki sadalīti pozīcijās, kur jaunā reference atšķiras ({blocks}); šādas pozīcijas kļuva par variantu ierakstiem ar iepriekšējo references alēli ({sites}, tags LIFTOVER_BLOCK_SPLIT).",
   "preset_custom": "Pielāgots Chain fails (izvēlieties vai ievelciet)...",
   "preset_hg19_to_hg38": "Cilvēks: hg19 (GRCh37) → hg38 (GRCh38)",
   "preset_hg38_to_hg19": "Cilvēks: hg38 (GRCh38) → hg19 (GRCh37)",

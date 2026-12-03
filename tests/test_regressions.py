@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import gzip
 import importlib.util
-import os
 import sys
 import tempfile
 import types
@@ -310,7 +309,6 @@ class BomAndVersionTests(unittest.TestCase):
             self.assertEqual(app.load_chrom_map(str(m)), {"NC_000001.10": "chr1"})
 
     def test_version_is_defined(self):
-        import re
         self.assertRegex(app.__version__, r"^\d+\.\d+\.\d+$")
 
 
@@ -527,7 +525,10 @@ class MiscFixTests(unittest.TestCase):
         self.assertEqual(app._split_genomic_ext("/d/x.vcf.gz"), ("/d/x", ".vcf.gz"))
         self.assertEqual(app._split_genomic_ext("x.BED.BGZ"), ("x", ".BED.BGZ"))
         self.assertEqual(app._split_genomic_ext("x.bed"), ("x", ".bed"))
+        self.assertEqual(app._split_genomic_ext("x.g.vcf.gz"), ("x", ".g.vcf.gz"))
         self.assertEqual(app.suggest_output_path("a/s.vcf.gz"), "a/s_lifted.vcf.gz")
+        self.assertEqual(app.suggest_output_path("a/s.g.vcf.gz"), "a/s_lifted.g.vcf.gz")
+        self.assertEqual(app.suggest_output_path("a/s.G.VCF"), "a/s_lifted.G.VCF")
 
     def test_wig_comment_inside_track_keeps_its_position(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -681,6 +682,73 @@ class MitoRefCheckTests(unittest.TestCase):
                          sorted([f"chrM\t3999\t.\t{ref}\t{alt}\t.\t.\t.\tGT\t1", "chr1\t100\t.\tN\tA\t.\t.\t.\tGT\t1"]))
         self.assertEqual((stats["swapped"], stats["rejected"]), (0, 0))
         self.assertFalse(any(m.startswith("log_mt_ref_") for m in logs), logs)
+
+
+class GvcfBlockSplitTests(unittest.TestCase):
+    """Блок gVCF на митохондрии: образец совпадает со старым референсом в каждой позиции блока, поэтому
+    там, где новый референс другой, у образца вариант — блок режется."""
+
+    FMT = "GT:DP:GQ:MIN_DP:PL"
+
+    @classmethod
+    def setUpClass(cls):
+        refs = app.load_mito_references()
+        cls.R, cls.Y = refs["rCRS"], refs["Yoruba"]
+
+    def _block(self, seq, start, end, gt="0/0", pl="0,90,900"):
+        return f"chrM\t{start}\t.\t{seq[start - 1]}\t<NON_REF>\t.\t.\tEND={end}\t{self.FMT}\t{gt}:30:90:28:{pl}\n"
+
+    def _run(self, chain, records):
+        stats, files, logs = _run_files("vcf", VCF_SAMPLE_HEAD + "".join(records), chain_name=chain)
+        return stats, sorted(_data(files["out.vcf"]), key=lambda l: int(l.split("\t")[1])), files["out.vcf"], logs
+
+    def test_block_over_a_substitution_becomes_two_blocks_and_a_variant(self):
+        stats, data, text, logs = self._run("hg19ToHg38.over.chain.gz", [self._block(self.Y, 740, 760)])
+        self.assertEqual(data, [
+            f"chrM\t738\t.\tA\t<NON_REF>\t.\t.\tEND=749;LIFTOVER_BLOCK_SPLIT\t{self.FMT}\t0/0:30:90:28:0,90,900",
+            # Yoruba 752 G = rCRS 750 A: у образца G -> вариант A>G, GT 1/1, PL по генотипам 00,01,11,02,12,22
+            f"chrM\t750\t.\tA\tG,<NON_REF>\t.\t.\tLIFTOVER_BLOCK_SPLIT\t{self.FMT}\t1/1:30:90:28:900,90,0,900,90,900",
+            f"chrM\t751\t.\tA\t<NON_REF>\t.\t.\tEND=758;LIFTOVER_BLOCK_SPLIT\t{self.FMT}\t0/0:30:90:28:0,90,900",
+        ])
+        self.assertIn("##INFO=<ID=LIFTOVER_BLOCK_SPLIT,", text)
+        self.assertEqual((stats["mapped"], stats["split_blocks"], stats["split_sites"], stats["rejected"]), (1, 1, 1, 0))
+        self.assertIn("log_mt_block_split blocks=1 sites=1", logs)
+
+    def test_block_starting_at_a_substitution_is_not_rejected(self):
+        stats, data, _, _ = self._run("hg19ToHg38.over.chain.gz", [self._block(self.Y, 752, 760)])
+        self.assertEqual([l.split("\t")[1:5] for l in data], [["750", ".", "A", "G,<NON_REF>"], ["751", ".", "A", "<NON_REF>"]])
+        self.assertEqual(stats["rejected"], 0)
+
+    def test_insertions_and_deletions_become_indel_records(self):
+        # Yoruba 300-320 -> rCRS: у образца есть 309.1C и 315.1C, которых нет в rCRS, — вставки
+        _, data, _, _ = self._run("hg19ToHg38.over.chain.gz", [self._block(self.Y, 300, 320)])
+        self.assertEqual([l.split("\t")[1:5] for l in data], [
+            ["300", ".", "A", "<NON_REF>"], ["309", ".", "C", "CC,<NON_REF>"], ["310", ".", "T", "<NON_REF>"],
+            ["315", ".", "C", "CC,<NON_REF>"], ["316", ".", "G", "<NON_REF>"]])
+        # rCRS 300-320 -> Yoruba: у образца нет этих C — делеции относительно Yoruba
+        _, data, _, _ = self._run("hg38ToHg19.over.chain.gz", [self._block(self.R, 300, 320)])
+        self.assertEqual([l.split("\t")[1:5] for l in data], [
+            ["300", ".", "A", "<NON_REF>"], ["309", ".", "CC", "C,<NON_REF>"], ["311", ".", "T", "<NON_REF>"],
+            ["316", ".", "CC", "C,<NON_REF>"], ["318", ".", "G", "<NON_REF>"]])
+
+    def test_rcrs_placeholder_and_chm13_rotation_split_the_block(self):
+        _, data, _, _ = self._run("hg19ToHg38.over.chain.gz", [self._block(self.Y, 3100, 3115)])
+        self.assertEqual([(l.split("\t")[1], l.split("\t")[7]) for l in data],
+                         [("3098", "END=3106;LIFTOVER_BLOCK_SPLIT"), ("3108", "END=3114;LIFTOVER_BLOCK_SPLIT")])
+        _, data, _, _ = self._run("hg38ToHs1.over.chain.gz", [self._block(self.R, 570, 580)])
+        self.assertEqual([(l.split("\t")[1], l.split("\t")[7]) for l in data],
+                         [("1", "END=4;LIFTOVER_BLOCK_SPLIT"), ("16563", "END=16569;LIFTOVER_BLOCK_SPLIT")])
+
+    def test_haploid_block_and_all_sites_record(self):
+        _, data, _, _ = self._run("hg19ToHg38.over.chain.gz", [self._block(self.Y, 752, 752, gt="0", pl="0,90")])
+        self.assertEqual(data, [f"chrM\t750\t.\tA\tG,<NON_REF>\t.\t.\tLIFTOVER_BLOCK_SPLIT\t{self.FMT}\t1:30:90:28:90,0,90"])
+        _, data, _, _ = self._run("hg19ToHg38.over.chain.gz", ["chrM\t752\t.\tG\t.\t.\t.\t.\tGT:AD\t0/0:25\n"])
+        self.assertEqual(data, ["chrM\t750\t.\tA\tG\t.\t.\tLIFTOVER_BLOCK_SPLIT\tGT:AD\t1/1:.,25"])
+
+    def test_block_without_differences_is_lifted_unchanged(self):
+        stats, data, _, _ = self._run("hg19ToHg38.over.chain.gz", [self._block(self.Y, 4000, 4100)])
+        self.assertEqual(data, [f"chrM\t3999\t.\tT\t<NON_REF>\t.\t.\tEND=4099\t{self.FMT}\t0/0:30:90:28:0,90,900"])
+        self.assertEqual(stats["split_blocks"], 0)
 
 
 class IconAssetTests(unittest.TestCase):

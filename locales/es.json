@@ -60,6 +60,7 @@
   "log_mt_fasta_unknown": "ADVERTENCIA: el contig mitocondrial {chrom} del FASTA de destino no coincide con ninguna referencia integrada (rCRS, Yoruba, CHM13); los registros mitocondriales se convierten solo con el archivo chain.",
   "log_mt_ref_swapped": "ADN mitocondrial: en {count} registros se intercambiaron REF y ALT según la secuencia de referencia integrada del nuevo ensamblaje (etiqueta LIFTOVER_SWAPPED).",
   "log_mt_ref_rejected": "ADN mitocondrial: {count} registros no coinciden con la secuencia de referencia integrada del nuevo ensamblaje y se escribieron en {file}.",
+  "log_mt_block_split": "ADN mitocondrial: se dividieron {blocks} bloques de referencia gVCF en posiciones donde la nueva referencia difiere; {sites} de esas posiciones se convirtieron en registros de variante con el alelo de referencia anterior (etiqueta LIFTOVER_BLOCK_SPLIT).",
   "preset_custom": "Archivo Chain personalizado (seleccionar o arrastrar)...",
   "preset_hg19_to_hg38": "Humano: hg19 (GRCh37) → hg38 (GRCh38)",
   "preset_hg38_to_hg19": "Humano: hg38 (GRCh38) → hg19 (GRCh37)",

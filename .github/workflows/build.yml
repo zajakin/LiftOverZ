@@ -139,6 +139,10 @@ jobs:
           sudo apt-get install -y "./${{ matrix.installation_name }}"
           liftoverz --version | tee version.txt
           grep -qF "LiftOverZ ${APP_VERSION}" version.txt
+          # настоящий перенос: встроенные chain-файлы найдены внутри установленной программы
+          printf 'chr1\t1000000\t1000100\n' > smoke.bed
+          liftoverz -i smoke.bed -c hg19ToHg38.over.chain.gz -o smoke.out.bed
+          grep -q $'^chr1\t1064620\t1064720' smoke.out.bed
           test -f /usr/share/applications/liftoverz.desktop
           test -f /usr/share/icons/hicolor/256x256/apps/liftoverz.png
           test -f /usr/share/icons/hicolor/scalable/apps/liftoverz.svg
@@ -162,6 +166,10 @@ jobs:
           test -L "$MNT/Applications"
           "$MNT/LiftOverZ.app/Contents/MacOS/LiftOverZ" --version | tee version.txt
           grep -qF "LiftOverZ ${APP_VERSION}" version.txt
+          # настоящий перенос: встроенные chain-файлы найдены внутри LiftOverZ.app
+          printf 'chr1\t1000000\t1000100\n' > smoke.bed
+          "$MNT/LiftOverZ.app/Contents/MacOS/LiftOverZ" -i smoke.bed -c hg19ToHg38.over.chain.gz -o smoke.out.bed
+          grep -q $'^chr1\t1064620\t1064720' smoke.out.bed
           hdiutil detach "$MNT"
 
       - name: Upload the installation package
@@ -225,6 +233,11 @@ jobs:
           $out = & (Join-Path $dir 'LiftOverZ-cli.exe') --version
           Write-Host $out
           if ("$out" -notmatch [regex]::Escape("LiftOverZ $($env:APP_VERSION)")) { throw "Unexpected output of --version: $out" }
+          # A real liftover: the built-in chain files are found by the installed program.
+          Set-Content -Path smoke.bed -Value "chr1`t1000000`t1000100"
+          & (Join-Path $dir 'LiftOverZ-cli.exe') -i smoke.bed -c hg19ToHg38.over.chain.gz -o smoke.out.bed
+          if ($LASTEXITCODE -ne 0) { throw "LiftOverZ-cli failed" }
+          if (-not (Select-String -Path smoke.out.bed -Pattern "^chr1`t1064620`t1064720" -Quiet)) { throw "Unexpected liftover result: $(Get-Content smoke.out.bed -Raw)" }
           # _?= must be the last argument and without quotes, even with spaces in the path.
           $u = Start-Process -FilePath (Join-Path $dir 'uninstall.exe') -ArgumentList '/S', "_?=$dir" -Wait -PassThru
           if ($u.ExitCode -ne 0) { throw "Uninstaller exit code $($u.ExitCode)" }

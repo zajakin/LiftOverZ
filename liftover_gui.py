@@ -305,6 +305,42 @@ def swap_genotypes_and_format(format_str, sample_str, k=1, n_alleles=2):
 
     return ':'.join(vals)
 
+# ALT записи «без варианта»: блок gVCF (GATK — <NON_REF>, bcftools — <*>) или позиция VCF «по всем позициям» (.)
+_REF_BLOCK_ALTS = ('<NON_REF>', '<*>', '.')
+
+def _drop_info_key(info, key):
+    items = [it for it in info.split(';') if it and it.split('=', 1)[0] != key]
+    return ';'.join(items) if items else '.'
+
+def _block_site_sample(format_str, sample_str, symbolic):
+    """Образец из блока gVCF для позиции, ставшей вариантом. Аллели блока (старый REF[, NON_REF])
+    становятся (новый REF, старый REF[, NON_REF]): в GT номера аллелей +1 (0/0 -> 1/1). PL и GL — по
+    генотипам: в блоке «не старый аллель» включал и новую букву, поэтому генотипы без старого аллеля
+    получают значение блока для NN, с одним старым аллелем — для oN. Число прочтений нового REF в AD
+    неизвестно — «.»."""
+    if not format_str or not sample_str or sample_str == '.':
+        return sample_str
+    keys, vals = format_str.split(':'), sample_str.split(':')
+    for i, key in enumerate(keys[:len(vals)]):
+        value = vals[i]
+        if key == 'GT':
+            tokens = re.split(r'([/|])', value)
+            vals[i] = ''.join(str(int(t) + 1) if t.isdigit() else t for t in tokens)
+        elif key in ('PL', 'GL'):
+            items = value.split(',')
+            if symbolic and len(items) == 3:        # диплоидный: oo, oN, NN -> 00,01,11,02,12,22
+                oo, on, nn = items
+                vals[i] = ','.join((nn, on, oo, nn, on, nn))
+            elif symbolic and len(items) == 2:      # гаплоидный: o, N -> новый, старый, NON_REF
+                o, n = items
+                vals[i] = ','.join((n, o, n))
+            else:
+                vals[i] = '.'
+        elif key in ('AD', 'ADF', 'ADR'):
+            items = value.split(',')
+            vals[i] = ','.join(['.'] + items) if len(items) == (2 if symbolic else 1) else '.'
+    return ':'.join(vals)
+
 def swap_info_fields(info, k=1, n_alleles=2):
     if info in ('.', ''):
         return info
@@ -450,13 +486,15 @@ def detect_format(filename):
     return None
 
 def _split_genomic_ext(filename):
-    """'x.vcf.gz' -> ('x', '.vcf.gz'): расширение формата вместе со сжатием."""
+    """'x.vcf.gz' -> ('x', '.vcf.gz'), 'x.g.vcf.gz' -> ('x', '.g.vcf.gz'): расширение формата вместе со сжатием."""
     name, comp = filename, ''
     for suf in ('.gz', '.bgz'):
         if name.lower().endswith(suf):
             comp = name[-len(suf):]
             name = name[:-len(suf)]
             break
+    if name.lower().endswith('.g.vcf') and len(name) > len('.g.vcf'):   # составное расширение gVCF
+        return name[:-6], name[-6:] + comp
     base, ext = os.path.splitext(name)
     return base, ext + comp
 
@@ -734,11 +772,15 @@ class MitoResolver:
         if len(variants) == 1:
             self.hints.setdefault(key, (variants[0], length))
 
-    def lift(self, key, name, pos0):
+    def plan(self, key, name):
+        """(исходный вариант, целевой вариант, целевой контиг) для контига входного файла."""
         plan = self.plans.get(key)
         if plan is None:
             plan = self.plans[key] = self._resolve(key, name)
-        source, target, contig = plan
+        return plan
+
+    def lift(self, key, name, pos0):
+        source, target, contig = self.plan(key, name)
         if not 0 <= pos0 < MITO_VARIANTS[source][1]:
             return None
         mapping = _mito_position_map(source, target)
@@ -959,11 +1001,13 @@ class LiftOverEngine:
         self.total = self.mapped = self.unmapped = 0
         self.swapped = self.rejected = 0
         self.inverted = self.inverted_skipped = 0
+        self.split_blocks = self.split_sites = 0
 
     @property
     def stats(self):
         return dict(total=self.total, mapped=self.mapped, unmapped=self.unmapped, swapped=self.swapped,
-                    rejected=self.rejected, inverted=self.inverted, inverted_skipped=self.inverted_skipped)
+                    rejected=self.rejected, inverted=self.inverted, inverted_skipped=self.inverted_skipped,
+                    split_blocks=self.split_blocks, split_sites=self.split_sites)
 
     def _lift_coord(self, chrom, pos_0):
         if pos_0 < 0: return None
@@ -1111,6 +1155,8 @@ class LiftOverEngine:
         finally:
             self.f_unm = self.f_rej = None
 
+        if self.split_blocks:
+            self.log(self.t("log_mt_block_split", blocks=self.split_blocks, sites=self.split_sites))
         # Без FASTA обмен и отбраковка бывают только у митохондрии (проверка по встроенной последовательности)
         if not self.strict:
             if self.swapped:
@@ -1149,9 +1195,10 @@ class LiftOverEngine:
         def convert(line):
             rec = self._convert_vcf_record(line)
             if rec:
-                chrom, pos, out_line = rec
-                seen.add(chrom)
-                sorter.add(chrom, pos, pos, out_line)
+                # Разрезанный блок gVCF даёт несколько записей; «перенесено» считается по входным записям
+                for chrom, pos, out_line in (rec if isinstance(rec, list) else [rec]):
+                    seen.add(chrom)
+                    sorter.add(chrom, pos, pos, out_line)
                 self.mapped += 1
 
         try:
@@ -1190,6 +1237,8 @@ class LiftOverEngine:
                 new_info.append('##INFO=<ID=LIFTOVER_SWAPPED,Number=0,Type=Flag,Description="Reference and alternate alleles were swapped during liftover to match target genome reference">\n')
             if 'LIFTOVER_REVERSE_COMPLEMENTED' not in existing:
                 new_info.append('##INFO=<ID=LIFTOVER_REVERSE_COMPLEMENTED,Number=0,Type=Flag,Description="Alleles were reverse-complemented during liftover due to negative strand alignment">\n')
+            if self.split_blocks and 'LIFTOVER_BLOCK_SPLIT' not in existing:
+                new_info.append('##INFO=<ID=LIFTOVER_BLOCK_SPLIT,Number=0,Type=Flag,Description="Part of a gVCF reference block split during liftover at positions where the new reference differs; at such a position the record is a variant: REF is the new reference base, ALT the former one carried by the sample">\n')
             out_header.extend(new_info)
             chain_name = os.path.basename(self.chain_file) if self.chain_file else "unknown"
             out_header.append(f"##LiftOverZ_chain={chain_name}\n")
@@ -1202,6 +1251,96 @@ class LiftOverEngine:
         finally:
             sorter.close()
             deferred.close()
+
+    def _split_mito_block(self, parts, chrom, pos, end1, ref, has_end):
+        """Блок gVCF (или позиция с ALT «.») на митохондрии: образец совпадает со СТАРЫМ референсом в каждой
+        позиции блока. Где буква нового референса другая, у образца теперь вариант — блок режется, а такая
+        позиция становится записью REF = новая буква, ALT = старая (+ <NON_REF>), GT 0/0 -> 1/1. Позиции, у
+        которых нет пары в другой последовательности, исключаются (по ним нет данных).
+        Возвращает список записей или None, если резать нечего (тогда — обычный перенос)."""
+        source_chrom = self.cmap.get(chrom, chrom)
+        source, target, contig = self.mito.plan(chrom, chrom if _mt_kind(chrom) else source_chrom)
+        mapping = _mito_position_map(source, target)
+        old_seq, new_seq = self.mito.refs[source], self.mito.refs[target]
+        if mapping is None or not 1 <= pos <= end1 <= len(old_seq) or old_seq[pos - 1] != ref:
+            return None
+
+        # Последовательность образца (= старый референс блока) в координатах новой сборки, по отрезкам:
+        # col[t] = [основание образца в t ('' — в старой его нет, т. е. делеция), вставка после t]
+        segments, cols, lead, prev_t = [], {}, '', None
+        for p in range(pos - 1, end1):
+            t = mapping[p]
+            if t < 0:                               # основание есть только в старой: вставка после prev_t
+                if prev_t is None:
+                    lead += old_seq[p]
+                else:
+                    cols[prev_t][1] += old_seq[p]
+                continue
+            if prev_t is not None and t < prev_t:   # кольцо CHM13 «разрезано» в другом месте: новый отрезок
+                segments.append((cols, lead))
+                cols, lead, prev_t = {}, '', None
+            if prev_t is not None:
+                for d in range(prev_t + 1, t):      # основание есть только в новой: у образца делеция
+                    cols[d] = ['', '']
+            cols[t] = [old_seq[p], '']
+            prev_t = t
+        if cols:
+            segments.append((cols, lead))
+        if not segments:
+            return None
+
+        variants, refs = {}, []                     # якорь t -> [REF, ALT]; позиции без отличий
+        for cols, lead in segments:
+            ts = sorted(cols)
+            if lead and ts[0] > 0:                  # вставка в самом начале — на основание слева от блока
+                anchor = ts[0] - 1
+                variants[anchor] = [new_seq[anchor], new_seq[anchor] + lead]
+            last = None                             # последнее основание образца (якорь для делеции)
+            for t in ts:
+                base, ins = cols[t]
+                if base == '':
+                    if new_seq[t] in 'Nn' or last is None:   # заглушка 3107N — не основание, варианта нет
+                        continue
+                    var = variants.setdefault(last, [new_seq[last], cols[last][0] + cols[last][1]])
+                    var[0] += new_seq[t]
+                    var[1] += ins
+                    continue
+                if base + ins != new_seq[t]:
+                    variants[t] = [new_seq[t], base + ins]
+                last = t
+            refs.extend(t for t in ts if cols[t][0] != '' and t not in variants)
+        if not variants and len(segments) == 1 and refs == list(range(refs[0], refs[-1] + 1)) \
+                and len(refs) == len(segments[0][0]):
+            return None                             # отличий нет — обычный перенос
+
+        target_c = self._format_output_chrom(chrom, contig, chrom in self.cmap)
+        self._mt_out_len[target_c] = self.mito.contig_lengths[contig]
+        symbolic = parts[4] if parts[4] != '.' else None
+        records = []
+
+        def emit(t, ref_str, alt_str, info):
+            out = list(parts)
+            out[0], out[1], out[3], out[4] = target_c, str(t + 1), ref_str, alt_str
+            out[7] = add_info(info, ['LIFTOVER_BLOCK_SPLIT'])
+            records.append((target_c, t + 1, out))
+
+        run = []                                    # непрерывные позиции без отличий — снова блоки
+        for t in sorted(set(refs)) + [None]:
+            if run and (t is None or t != run[-1] + 1):
+                info = END_SUB.sub(lambda mm: mm.group(1) + str(run[-1] + 1), parts[7]) if has_end else parts[7]
+                emit(run[0], new_seq[run[0]], parts[4], info)
+                run = []
+            if t is not None:
+                run.append(t)
+        no_end = _drop_info_key(parts[7], 'END')
+        for t, (ref_str, alt_str) in sorted(variants.items()):
+            emit(t, ref_str, alt_str + (',' + symbolic if symbolic else ''), no_end)
+            out = records[-1][2]
+            for s_idx in range(9, len(out)):
+                out[s_idx] = _block_site_sample(out[8], out[s_idx], symbolic is not None)
+        self.split_blocks += 1
+        self.split_sites += len(variants)
+        return [(c, p, '\t'.join(out) + '\n') for c, p, out in records]
 
     def _builtin_reference(self, contig):
         """Встроенная последовательность мтДНК новой сборки как «мини-FASTA» для записей митохондрии."""
@@ -1236,6 +1375,13 @@ class LiftOverEngine:
         end1 = int(m.group(1)) if m else None
         has_end = end1 is not None and end1 >= pos
         span_end1 = end1 if has_end else pos + len(ref) - 1
+
+        # Блок gVCF на митохондрии режется там, где новый референс отличается от старого
+        if (self.mito is not None and len(ref) == 1 and len(alts) == 1 and alts[0] in _REF_BLOCK_ALTS
+                and _mt_kind(self.cmap.get(chrom, chrom))):
+            pieces = self._split_mito_block(parts, chrom, pos, span_end1, ref, has_end)
+            if pieces is not None:
+                return pieces
 
         lifted = self._lift_interval(chrom, pos - 1, span_end1 - 1)
         if lifted is None: return self._unmapped(line)

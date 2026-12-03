@@ -60,6 +60,7 @@
   "log_mt_fasta_unknown": "HOIATUS: siht-FASTA mitokondriaalne kontiig {chrom} ei vasta ühelegi sisseehitatud referentsile (rCRS, Yoruba, CHM13); mitokondriaalsed kirjed teisendatakse ainult chain-faili abil.",
   "log_mt_ref_swapped": "Mitokondriaalne DNA: {count} kirjes vahetati REF ja ALT uue assamblee sisseehitatud referentsjärjestuse järgi (märgend LIFTOVER_SWAPPED).",
   "log_mt_ref_rejected": "Mitokondriaalne DNA: kirjed, mis ei vasta uue assamblee sisseehitatud referentsjärjestusele ({count}), kirjutati faili {file}.",
+  "log_mt_block_split": "Mitokondriaalne DNA: gVCF-i referentsplokid jagati positsioonidel, kus uus referents erineb ({blocks}); sellised positsioonid said variandikirjeteks endise referentsalleeliga ({sites}, märgend LIFTOVER_BLOCK_SPLIT).",
   "preset_custom": "Kohandatud Chain-fail (vali või lohista)...",
   "preset_hg19_to_hg38": "Inimene: hg19 (GRCh37) → hg38 (GRCh38)",
   "preset_hg38_to_hg19": "Inimene: hg38 (GRCh38) → hg19 (GRCh37)",
