@@ -35,6 +35,10 @@ except ImportError:
 
 
 CHAIN_DOWNLOAD_URL = "https://hgdownload.soe.ucsc.edu/goldenPath"
+PROJECT_URL = "https://github.com/zajakin/LiftOverZ"
+# Копия лицензионного соглашения UCSC лежит рядом с chain-файлами (chains/), как требует сама EULA
+UCSC_EULA_FILE = "UCSC-EULA.pdf"
+UCSC_EULA_URL = "https://genome.ucsc.edu/license/EULA.pdf"
 
 __version__ = "1.0.3"
 
@@ -538,18 +542,65 @@ def find_preset_chain(filename):
             return candidate
     return None
 
-def find_asset(filename):
-    """Файл из assets/: внутри сборки PyInstaller или рядом с программой."""
+def find_resource(relpath):
+    """Файл или папка из данных программы (assets/, licenses/, chains/, LICENSE): внутри сборки PyInstaller
+    или рядом с программой (при запуске из исходников — в корне репозитория)."""
     search_dirs = []
     if hasattr(sys, '_MEIPASS'):
-        search_dirs.append(os.path.join(sys._MEIPASS, "assets"))
-    base_dir = os.path.dirname(os.path.abspath(sys.executable if getattr(sys, 'frozen', False) else __file__))
-    search_dirs.append(os.path.join(base_dir, "assets"))
+        search_dirs.append(sys._MEIPASS)
+    search_dirs.append(os.path.dirname(os.path.abspath(sys.executable if getattr(sys, 'frozen', False) else __file__)))
     for d in search_dirs:
-        candidate = os.path.join(d, filename)
-        if os.path.isfile(candidate):
+        candidate = os.path.join(d, relpath)
+        if os.path.exists(candidate):
             return candidate
     return None
+
+def find_asset(filename):
+    """Файл из assets/: внутри сборки PyInstaller или рядом с программой."""
+    path = find_resource(os.path.join("assets", filename))
+    return path if path and os.path.isfile(path) else None
+
+def license_documents():
+    """Тексты лицензий, которые есть в программе: [(название, путь)]. Сначала LICENSE (MIT) и сводка
+    licenses/THIRD-PARTY-NOTICES.txt, затем полные тексты из licenses/ (в сборке для Linux — и
+    licenses/linux/), затем условия UCSC для встроенных chain-файлов (chains/README*.txt)."""
+    docs = []
+    path = find_resource("LICENSE")
+    if path and os.path.isfile(path):
+        docs.append(("LICENSE", path))
+    lic_dir = find_resource("licenses")
+    if lic_dir and os.path.isdir(lic_dir):
+        found = []
+        for root, _dirs, files in os.walk(lic_dir):
+            for name in files:
+                if name.lower().endswith(('.txt', '.copyright')):
+                    rel = os.path.relpath(os.path.join(root, name), lic_dir).replace(os.sep, '/')
+                    found.append((rel, os.path.join(root, name)))
+        found.sort(key=lambda item: (item[0] != "THIRD-PARTY-NOTICES.txt", item[0].count('/'),
+                                     not item[0].endswith("README.txt"), item[0].lower()))
+        docs.extend((f"licenses/{rel}", p) for rel, p in found)
+    chains_dir = find_resource("chains")
+    if chains_dir and os.path.isdir(chains_dir):
+        readmes = [n for n in os.listdir(chains_dir) if n.startswith("README") and n.endswith(".txt")]
+        for name in sorted(readmes, key=lambda n: (n != "README.txt", n.lower())):
+            docs.append((f"chains/{name}", os.path.join(chains_dir, name)))
+    return docs
+
+def read_license_document(path):
+    with open(path, 'r', encoding='utf-8-sig', errors='replace') as f:
+        return f.read()
+
+def print_licenses(out=None):
+    """Все тексты лицензий подряд (--licenses): в однофайловой программе они хранятся внутри неё."""
+    out = out or sys.stdout
+    if out is None:          # программа без консоли (Windows, --noconsole): выводить некуда
+        return
+    rule = "=" * 78
+    for label, path in license_documents():
+        out.write(f"{rule}\n{label}\n{rule}\n\n{read_license_document(path).rstrip()}\n\n")
+    eula = find_preset_chain(UCSC_EULA_FILE)
+    out.write(f"{rule}\nUCSC End User License Agreement: chains/{UCSC_EULA_FILE}"
+              f"{' (included)' if eula else ''}, {UCSC_EULA_URL}\n")
 
 
 # ---------------------------------------------------------------------------
@@ -1867,6 +1918,11 @@ class LiftOverZApp:
         self.lang_cb.pack(side=tk.LEFT)
         self.lang_cb.bind("<<ComboboxSelected>>", self._on_language_changed)
 
+        # «О программе»: версия, лицензия, условия UCSC и тексты всех лицензий (в однофайловой программе
+        # других файлов рядом нет)
+        self.btn_about = ttk.Button(top_bar, command=self._show_about)
+        self.btn_about.pack(side=tk.RIGHT)
+
         self.fmt_frame = ttk.LabelFrame(self.main_frame, padding=8)
         self.fmt_frame.pack(fill=tk.X, pady=(0, 8))
 
@@ -1990,6 +2046,7 @@ class LiftOverZApp:
         self.btn_save_out.config(text=self.i18n.t("btn_save_as"))
         self.btn_run.config(text=self.i18n.t("btn_run"))
         self.btn_reset.config(text=self.i18n.t("btn_reset"))
+        self.btn_about.config(text=self.i18n.t("btn_about"))
 
         curr_idx = self.cb_presets.current()
         preset_labels = [self.i18n.t(item[0]) for item in self.CHAIN_PRESETS]
@@ -2017,6 +2074,9 @@ class LiftOverZApp:
         code = self.lang_cb.get().split('(')[-1].rstrip(')').strip()
         self.i18n.set_language(code)
         self._update_ui_texts()
+        about = getattr(self, '_about_win', None)
+        if about is not None and about.winfo_exists():
+            about.destroy()          # откроется заново уже на новом языке
 
     def _on_preset_selected(self, event=None):
         idx = self.cb_presets.current()
@@ -2045,13 +2105,116 @@ class LiftOverZApp:
             self.chain_path.set(path)
             self.cb_presets.current(0)
 
-    def _open_chain_download_page(self, event=None):
+    def _open_url(self, url):
         try:
-            opened = webbrowser.open(CHAIN_DOWNLOAD_URL)
+            opened = webbrowser.open(url)
         except Exception:
             opened = False
         if not opened:
-            self._append_log(CHAIN_DOWNLOAD_URL)
+            self._append_log(url)
+        return opened
+
+    def _open_chain_download_page(self, event=None):
+        self._open_url(CHAIN_DOWNLOAD_URL)
+
+    def _make_link(self, parent, text, action):
+        link = ttk.Label(parent, text=text, foreground="#1a73e8", cursor="hand2", font=self._link_font)
+        link.bind("<Button-1>", lambda event: action())
+        return link
+
+    def _open_ucsc_eula(self):
+        """Копия EULA UCSC из программы (chains/), иначе — страница UCSC."""
+        path = find_preset_chain(UCSC_EULA_FILE)
+        if path:
+            from pathlib import Path
+            try:
+                if webbrowser.open(Path(path).resolve().as_uri()):
+                    return
+            except Exception:
+                pass
+        self._open_url(UCSC_EULA_URL)
+
+    def _show_about(self):
+        win = getattr(self, '_about_win', None)
+        if win is not None and win.winfo_exists():
+            win.deiconify()
+            win.lift()
+            win.focus_set()
+            return
+        t = self.i18n.t
+        win = tk.Toplevel(self.root)
+        self._about_win = win
+        win.title(t("about_title"))
+        win.transient(self.root)
+        win.geometry("760x640")
+        win.minsize(560, 460)
+
+        frame = ttk.Frame(win, padding=12)
+        frame.pack(fill=tk.BOTH, expand=True)
+
+        head = ttk.Frame(frame)
+        head.pack(fill=tk.X)
+        icon = getattr(self, '_window_icon', None)
+        if icon is not None:
+            try:
+                self._about_icon = icon.subsample(max(1, icon.width() // 64))   # 256 -> 64 пикселя
+                ttk.Label(head, image=self._about_icon).pack(side=tk.LEFT, anchor="n", padx=(0, 12))
+            except tk.TclError:
+                pass
+        info = ttk.Frame(head)
+        info.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        if not hasattr(self, '_about_title_font'):
+            self._about_title_font = tkfont.nametofont("TkDefaultFont").copy()
+            size = self._about_title_font.cget("size")   # меньше нуля — размер в пикселях
+            self._about_title_font.configure(size=size + 4 if size > 0 else size - 5, weight="bold")
+        ttk.Label(info, text=f"LiftOverZ {__version__}", font=self._about_title_font).pack(anchor="w")
+        ttk.Label(info, text=t("about_description"), wraplength=600, justify="left").pack(anchor="w", pady=(2, 0))
+        ttk.Label(info, text=f"© 2026 Pawel Zayakin · {t('about_license')}").pack(anchor="w", pady=(2, 0))
+        self._make_link(info, PROJECT_URL, lambda: self._open_url(PROJECT_URL)).pack(anchor="w")
+
+        ucsc = ttk.LabelFrame(frame, text=t("about_ucsc_title"), padding=8)
+        ucsc.pack(fill=tk.X, pady=(10, 6))
+        ttk.Label(ucsc, text=t("about_ucsc_note"), wraplength=700, justify="left").pack(anchor="w")
+        self._make_link(ucsc, t("about_ucsc_eula"), self._open_ucsc_eula).pack(anchor="w", pady=(4, 0))
+
+        docs = license_documents()
+        row = ttk.Frame(frame)
+        row.pack(fill=tk.X, pady=(6, 4))
+        ttk.Label(row, text=t("about_documents")).pack(side=tk.LEFT)
+        cb_docs = ttk.Combobox(row, state="readonly", values=[label for label, _ in docs])
+        cb_docs.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(6, 0))
+
+        text_frame = ttk.Frame(frame)
+        text_frame.pack(fill=tk.BOTH, expand=True)
+        txt = tk.Text(text_frame, wrap="word", font="TkFixedFont", height=14)
+        scroll = ttk.Scrollbar(text_frame, orient="vertical", command=txt.yview)
+        txt.configure(yscrollcommand=scroll.set)
+        scroll.pack(side=tk.RIGHT, fill=tk.Y)
+        txt.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+
+        def show_document(event=None):
+            idx = cb_docs.current()
+            if 0 <= idx < len(docs):
+                try:
+                    content = read_license_document(docs[idx][1])
+                except OSError as e:
+                    content = str(e)
+            else:
+                content = t("about_no_documents")
+            txt.config(state='normal')
+            txt.delete('1.0', tk.END)
+            txt.insert('1.0', content)
+            txt.config(state='disabled')
+            txt.yview_moveto(0)
+
+        cb_docs.bind("<<ComboboxSelected>>", show_document)
+        if docs:
+            cb_docs.current(0)
+        show_document()
+
+        ttk.Button(frame, text=t("btn_close"), command=win.destroy).pack(anchor="e", pady=(8, 0))
+        win.bind("<Escape>", lambda event: win.destroy())
+        win.focus_set()
 
     def _browse_input(self):
         filename = filedialog.askopenfilename(
@@ -2339,12 +2502,25 @@ if __name__ == "__main__":
     # без фильтра запуск LiftOverZ.app двойным щелчком ушёл бы в режим командной строки.
     cli_args = [a for a in sys.argv[1:] if not a.startswith('-psn_')]
 
+    class LicensesAction(argparse.Action):
+        """--licenses, как --version: печатает тексты и завершает работу без обязательных -i/-c/-o."""
+        def __init__(self, option_strings, dest=argparse.SUPPRESS, default=argparse.SUPPRESS, help=None):
+            super().__init__(option_strings=option_strings, dest=dest, default=default, nargs=0, help=help)
+
+        def __call__(self, parser, namespace, values, option_string=None):
+            _prepare_stdio()
+            print_licenses()
+            parser.exit()
+
     if cli_args:
         parser = argparse.ArgumentParser(
             description="LiftOverZ - Standalone Genomic Coordinate Converter",
             formatter_class=argparse.RawTextHelpFormatter
         )
         parser.add_argument("-V", "--version", action="version", version=f"LiftOverZ {__version__}")
+        parser.add_argument("--licenses", action=LicensesAction,
+                            help="Print the licenses of LiftOverZ and of the components and data it contains\n"
+                                 "(the built-in UCSC chain files are free only for non-commercial use)")
         parser.add_argument("-i", "--input", required=True, help="Input genomic file path")
         parser.add_argument("-c", "--chain", required=True, help="Chain file path OR built-in preset name (e.g. hg19ToHg38.over.chain.gz)")
         parser.add_argument("-o", "--output", required=True, help="Output file path")

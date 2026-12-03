@@ -70,5 +70,15 @@
   "preset_hs1_to_hg19": "Inimene: T2T-CHM13v2.0 (hs1) → hg19 (GRCh37)",
   "preset_mm10_to_mm39": "Hiir: mm10 (GRCm38) → mm39 (GRCm39)",
   "preset_mm39_to_mm10": "Hiir: mm39 (GRCm39) → mm10 (GRCm38)",
-  "preset_mm9_to_mm10": "Hiir: mm9 (NCBI37) → mm10 (GRCm38)"
+  "preset_mm9_to_mm10": "Hiir: mm9 (NCBI37) → mm10 (GRCm38)",
+  "btn_about": "ℹ Teave",
+  "about_title": "Teave LiftOverZ kohta",
+  "about_description": "Teisendab VCF-, gVCF-, BED-, GFF/GTF-, Wiggle- ja MAF-failide genoomseid koordinaate genoomikoostete vahel.",
+  "about_license": "Vaba tarkvara MIT litsentsi alusel",
+  "about_ucsc_title": " Sisseehitatud Chain-failid (UCSC) ",
+  "about_ucsc_note": "Sisseehitatud Chain-failid kuuluvad California Ülikoolile ja neid levitatakse muutmata kujul. UCSC lubab neid tasuta kasutada ainult mitteärilisel eesmärgil sõltumatutel teadlastel ja mittetulundusorganisatsioonidel; igasugune muu kasutus (näiteks ettevõtte poolt või ettevõtte jaoks) nõuab UCSC ärilitsentsi. LiftOverZ töötab ka teie enda Chain-failidega.",
+  "about_ucsc_eula": "UCSC litsentsileping (EULA) ↗",
+  "about_documents": "Litsentside tekstid:",
+  "about_no_documents": "Litsentside tekste ei leitud. Need on saadaval aadressil https://github.com/zajakin/LiftOverZ/tree/main/licenses",
+  "btn_close": "Sulge"
 }

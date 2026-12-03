@@ -70,5 +70,15 @@
   "preset_hs1_to_hg19": "मानव: T2T-CHM13v2.0 (hs1) → hg19 (GRCh37)",
   "preset_mm10_to_mm39": "चूहा: mm10 (GRCm38) → mm39 (GRCm39)",
   "preset_mm39_to_mm10": "चूहा: mm39 (GRCm39) → mm10 (GRCm38)",
-  "preset_mm9_to_mm10": "चूहा: mm9 (NCBI37) → mm10 (GRCm38)"
+  "preset_mm9_to_mm10": "चूहा: mm9 (NCBI37) → mm10 (GRCm38)",
+  "btn_about": "ℹ परिचय",
+  "about_title": "LiftOverZ के बारे में",
+  "about_description": "VCF, gVCF, BED, GFF/GTF, Wiggle और MAF फ़ाइलों के जीनोमिक निर्देशांकों को जीनोम असेंबलियों के बीच बदलता है।",
+  "about_license": "MIT लाइसेंस के अंतर्गत मुक्त सॉफ़्टवेयर",
+  "about_ucsc_title": " अंतर्निहित chain फ़ाइलें (UCSC) ",
+  "about_ucsc_note": "अंतर्निहित chain फ़ाइलें कैलिफ़ोर्निया विश्वविद्यालय की संपत्ति हैं और बिना बदलाव के वितरित की जाती हैं। UCSC इन्हें केवल स्वतंत्र शोधकर्ताओं और गैर-लाभकारी संगठनों द्वारा गैर-व्यावसायिक उपयोग के लिए निःशुल्क उपलब्ध कराता है; किसी भी अन्य उपयोग (उदाहरण के लिए, किसी कंपनी द्वारा या उसके लिए) के लिए UCSC से व्यावसायिक लाइसेंस आवश्यक है। LiftOverZ आपकी अपनी chain फ़ाइलों के साथ भी काम करता है।",
+  "about_ucsc_eula": "UCSC लाइसेंस समझौता (EULA) ↗",
+  "about_documents": "लाइसेंस पाठ:",
+  "about_no_documents": "लाइसेंस पाठ नहीं मिले। वे https://github.com/zajakin/LiftOverZ/tree/main/licenses पर उपलब्ध हैं",
+  "btn_close": "बंद करें"
 }

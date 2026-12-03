@@ -23,6 +23,8 @@ LiftOverZ converts genomic coordinates of VCF, gVCF, BED, GFF/GTF, Wiggle and MA
 ![LiftOverZ](https://cdn.jsdelivr.net/gh/zajakin/LiftOverZ@[[TAG]]/Screenshot.png)
 
 This package runs the LiftOverZ installer (Program Files, Start menu and desktop shortcuts) and adds the commands `LiftOverZ` (graphical interface) and `LiftOverZ-cli` (command line, e.g. `LiftOverZ-cli -i input.vcf -c hg19ToHg38.over.chain.gz -o output.vcf.gz`). The version without an installer is the `liftoverz.portable` package.
+
+LiftOverZ is free software under the MIT License. The built-in chain files are UCSC Chain Files (© 2000 The Regents of the University of California), distributed unmodified: UCSC makes them available free only for non-commercial use by independent researchers and nonprofit organizations, and any other use requires a commercial license from UCSC ([terms](https://github.com/zajakin/LiftOverZ/blob/[[TAG]]/chains/README.txt)). LiftOverZ works with your own chain files as well. The licenses of the third-party components are listed in [THIRD-PARTY-NOTICES.txt](https://github.com/zajakin/LiftOverZ/blob/[[TAG]]/licenses/THIRD-PARTY-NOTICES.txt) and shown by the program (*About*, `LiftOverZ-cli --licenses`).
     ]]></description>
     <releaseNotes>https://github.com/zajakin/LiftOverZ/releases/tag/[[TAG]]</releaseNotes>
   </metadata>

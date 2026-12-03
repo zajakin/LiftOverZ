@@ -2,6 +2,8 @@
 ;   makensis -DAPP_VERSION=1.0.3 packaging\installer.nsi
 ; Берёт из папки win\ (в корне репозитория) однофайловые сборки PyInstaller LiftOverZ.exe (графическая)
 ; и LiftOverZ-cli.exe (консольная) и создаёт LiftOverZ-windows-installation.exe в корне репозитория.
+; Тексты лицензий ставятся в папку licenses (licenses\*.txt репозитория и условия UCSC из chains\);
+; страница лицензии показывает installer-license.txt (при тихой установке /S её нет).
 ; makensis переходит в папку скрипта, поэтому все пути ниже — относительно packaging\.
 
 Unicode true
@@ -59,6 +61,11 @@ Function dirLeave
     Call EnsureAppFolder
 FunctionEnd
 
+; Только ASCII: текстовый файл без BOM NSIS читает в кодировке системы
+LicenseData "installer-license.txt"
+LicenseText "Please read the license terms of ${APP_NAME} and of the built-in UCSC chain files." "I Agree"
+
+Page license
 Page directory "" "" dirLeave
 Page instfiles
 
@@ -76,6 +83,13 @@ Section "MainSection" SEC01
     File "..\win\${GUI_EXE}"
     File "..\win\${CLI_EXE}"
     File "/oname=LICENSE.txt" "..\LICENSE"
+    ; Тексты лицензий (они же — внутри программы, кнопка «О программе»)
+    SetOutPath "$INSTDIR\licenses"
+    File "..\licenses\*.txt"
+    SetOutPath "$INSTDIR\licenses\chains"
+    File "..\chains\README*.txt"
+    File "..\chains\UCSC-EULA.pdf"
+    SetOutPath "$INSTDIR"
 
     WriteUninstaller "$INSTDIR\uninstall.exe"
 
@@ -119,6 +133,11 @@ removeKnown:
     Delete "$INSTDIR\${GUI_EXE}"
     Delete "$INSTDIR\${CLI_EXE}"
     Delete "$INSTDIR\LICENSE.txt"
+    Delete "$INSTDIR\licenses\chains\README*.txt"
+    Delete "$INSTDIR\licenses\chains\UCSC-EULA.pdf"
+    RMDir "$INSTDIR\licenses\chains"
+    Delete "$INSTDIR\licenses\*.txt"
+    RMDir "$INSTDIR\licenses"
     Delete "$INSTDIR\uninstall.exe"
     RMDir "$INSTDIR"
 removeDone:

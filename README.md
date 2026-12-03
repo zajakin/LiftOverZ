@@ -13,7 +13,7 @@
 
 **LiftOverZ** is a fast, standalone, cross-platform graphical tool designed for lifting over genomic coordinates across genome assembly builds (e.g., hg19/GRCh37, hg38/GRCh38, T2T-CHM13v2, and mouse builds).
 
-It runs as a single portable executable **without installation** (installation packages for Windows, Linux and macOS are available too), includes **pre-bundled UCSC chain files with selected mitochondrial fixes**, supports **Drag & Drop**, handles compressed files (`.gz`) out of the box, preserves chromosome naming styles (UCSC vs. Ensembl/NCBI), supports **optional target FASTA reference validation**, features hot-swappable multilingual support, and includes a **full Command Line Interface (CLI)** for headless server integration.
+It runs as a single portable executable **without installation** (installation packages for Windows, Linux and macOS are available too), includes **pre-bundled UCSC chain files** (unmodified) with **built-in corrections for the mitochondrial genome**, supports **Drag & Drop**, handles compressed files (`.gz`) out of the box, preserves chromosome naming styles (UCSC vs. Ensembl/NCBI), supports **optional target FASTA reference validation**, features hot-swappable multilingual support, and includes a **full Command Line Interface (CLI)** for headless server integration.
 
 ---
 
@@ -33,7 +33,7 @@ It runs as a single portable executable **without installation** (installation p
   * macOS Apple Silicon M1/M2/M3/M4 (`LiftOverZ-macos-arm64`)
   * macOS Intel x86_64 (`LiftOverZ-macos-intel`)
   * Installation versions: `LiftOverZ-windows-installation.exe`, `LiftOverZ-linux-installation.deb`, `LiftOverZ-macos-arm64-installation.dmg`, `LiftOverZ-macos-intel-installation.dmg`
-* **Pre-bundled & Selected Chain Fixes:** Popular human and mouse assembly chains are embedded directly into the binary. `patch_chains.py` downloads missing UCSC chains, validates the files, and patches by both source-contig name and length. It treats legacy hg19 `chrM` (mapped per the MITOMAP Yoruba-to-rCRS table) separately from current hg19 `chrMT`; the latter gets a direct rCRS identity map to hg38 `chrM`. Human chains involving hs1 keep their official mitochondrial alignment rather than receiving an unverified synthetic identity map.
+* **Pre-bundled UCSC Chains:** Popular human and mouse assembly chains are embedded directly into the binary, exactly as published by UCSC, together with their license terms (free for non-commercial use - see [Licenses](#-licenses-and-acknowledgements)). `patch_chains.py` downloads missing files and validates them. Mitochondrial coordinates are corrected by LiftOverZ itself while converting (next item); the chain files are not modified.
 * **Mitochondrial Reference Recognition:** The three human mitochondrial sequences (rCRS, Yoruba, CHM13) are bundled, so the sequence an input file actually uses is recognised from its `REF` alleles (or header/name) instead of being guessed from the contig name, and its coordinates are translated with a MITOMAP-consistent alignment.
 * **Link to the UCSC Chain Catalog:** Need another assembly pair? The GUI contains a link to <https://hgdownload.soe.ucsc.edu/goldenPath> (chains live in `<assembly>/liftOver/`, e.g. `hg19/liftOver/hg19ToHg38.over.chain.gz`). Download the file and drop it onto the chain field, or use **Browse...**.
 * **Chromosome Naming & Header Integrity:** Preserves chromosome prefix style for ordinary contigs (e.g. `1` versus `chr1`). If the input uses Ensembl/NCBI-styled mitochondria (`MT`, `M`), that exact style is preserved in the output. For UCSC-styled input (`chrM`, `chrMT`), the exact destination contig name from the Chain is used (e.g. `chrM` stays `chrM` for hg38), because hg19 `chrM` and `chrMT` represent different sequences. In VCF output the `##contig` lines are rebuilt for the **target** assembly (lengths come from the target FASTA, or from the chain file when no FASTA is given) and stale source-assembly metadata is dropped.
@@ -48,6 +48,7 @@ It runs as a single portable executable **without installation** (installation p
 * **Transparent Gzip / BGZF Compression:** Reads `.gz` / `.bgz` (detected by file signature, not by extension) without pre-decompression. Output files ending in `.gz` or `.bgz` are written as true **BGZF** (block-gzip, built in, no extra dependencies), so they can be indexed directly with `tabix -p vcf out.vcf.gz` or `bcftools index`.
 * **Unmapped Records Audit:** Exports unmapped records (including malformed lines and records whose `REF` crosses an alignment gap) into a side file in the same format, with the header of the input file: `result.unmapped.vcf`, `result.unmapped.bed`, `result.unmapped.wig` and so on (compressed like the result).
 * **Extensible Internationalization (i18n):** Shipped with 10 languages (English, Russian, Latvian, German, Spanish, Lithuanian, Estonian, Chinese, Hindi, Arabic) with automatic OS language detection.
+* **About & Licenses:** the **ℹ About** button shows the version, the license, the terms of the built-in UCSC chain files and the full texts of all licenses contained in the program; on the command line: `--licenses`.
 
 ---
 
@@ -81,6 +82,8 @@ LiftOverZ embeds the most common chain files directly into the executable:
   * mm10 (GRCm38) ⇄ mm39 (GRCm39)
   * mm9 (NCBI37) → mm10 (GRCm38)
 
+These are the official UCSC files, unmodified; UCSC makes them available free of charge only for non-commercial use (see [Licenses](#-licenses-and-acknowledgements)). Any other chain file can be used as well.
+
 #### Three different human mitochondrial sequences
 The same contig name `chrM` denotes different sequences in different references:
 
@@ -90,7 +93,7 @@ The same contig name `chrM` denotes different sequences in different references:
 | Yoruba | NC_001807.4 | 16,571 bp | UCSC hg18/hg19 `chrM` |
 | CHM13 | CP068254.1 | 16,569 bp; the circle is opened at rCRS position 577 | T2T-CHM13v2.0 / hs1 `chrM` |
 
-Compared with rCRS, the Yoruba sequence has three single-C insertions (309.1C, 315.1C, 16193.1C), lacks the 3107 placeholder and differs at 38 positions ([MITOMAP: Yoruban to rCRS Conversion](https://www.mitomap.org/foswiki/bin/view/MITOMAP/YorubanConversion)). The official UCSC hg19 ⇄ hg38 chain encodes each of those substitutions as a pair of 1-bp gaps, so 14 rCRS positions are not mapped at all, among them the haplogroup markers 150, 195, 263, 310, 11719, 15301, 15326, 16183 and 16223. The bundled hg19 ⇄ hg38 chains therefore carry a `chrM` chain built from the MITOMAP conversion table (method 2); only the rCRS placeholder 3107 and the three Yoruba insertions remain unmapped.
+Compared with rCRS, the Yoruba sequence has three single-C insertions (309.1C, 315.1C, 16193.1C), lacks the 3107 placeholder and differs at 38 positions ([MITOMAP: Yoruban to rCRS Conversion](https://www.mitomap.org/foswiki/bin/view/MITOMAP/YorubanConversion)). The official UCSC hg19 ⇄ hg38 chain encodes each of those substitutions as a pair of 1-bp gaps, so 14 rCRS positions are not mapped at all, among them the haplogroup markers 150, 195, 263, 310, 11719, 15301, 15326, 16183 and 16223. LiftOverZ therefore translates mitochondrial coordinates itself, following the MITOMAP conversion table (method 2), instead of the chain (see below); only the rCRS placeholder 3107 and the three Yoruba insertions remain unmapped.
 
 #### Automatic identification of the mitochondrial sequence
 A contig name does not reliably tell which sequence the coordinates refer to (for example, b37 data whose `MT` was renamed to `chrM` are rCRS, not Yoruba). LiftOverZ therefore bundles the three sequences above (`chains/chrM_references.fa.gz`, about 9 KB) and decides separately for every mitochondrial contig of the input:
@@ -106,21 +109,19 @@ Because the new mitochondrial sequence is known, VCF records on it are also chec
 
 This happens when the chain file name identifies human assemblies (`hg18`, `hg19`/`GRCh37`, `hg38`/`GRCh38`, `hs1`/`chm13v2`, e.g. `hg19ToHg38.over.chain.gz`) and *Auto-match 'chr' prefix* is on. Otherwise (other species, custom chain names, `--no-auto-chr`, or a target FASTA whose mitochondrion matches none of the bundled sequences) mitochondrial records are converted with the chain file as described below.
 
-#### Fallback: name-aware handling through the chain file (`chrM` vs `chrMT`)
+#### Fallback: the chain file (`chrM` vs `chrMT`)
 
-For human coordinates, **`chrM` and `chrMT` must not automatically be treated as aliases**:
+When the built-in handling does not apply, mitochondrial records are converted with the chain file as it is. For human coordinates, **`chrM` and `chrMT` must not automatically be treated as aliases**:
 
 * **hg19 has two different mitochondrial contigs.** The legacy `chrM` is 16,571 bp (the older NC_001807 sequence). The current `chrMT` is 16,569 bp and corresponds to rCRS, NC_012920.1. UCSC documents this distinction in its [Genome Browser FAQ](https://genome.ucsc.edu/FAQ/FAQgenes.html#mito).
 * **hg38 uses `chrM` for the 16,569-bp rCRS sequence.** Therefore a source record on hg19 `chrM` is not interchangeable with a record on hg19 `chrMT`, even though both are mitochondrial.
 
-LiftOverZ uses the contig name as well as the source-contig length when applying a custom chain patch:
+With the bundled UCSC chains this means:
 
-* **hg19 -> hg38:** The MITOMAP-based mapping replaces only the legacy source contig named `chrM` with length 16,571 bp. Separately, source `chrMT` (the 16,569-bp rCRS accession NC_012920.1) receives an explicit 1:1 mapping to hg38 `chrM`, which is also rCRS. This keeps the two hg19 source contigs distinct and avoids relying on a potentially fragmented whole-genome alignment for the known rCRS-to-rCRS pair.
-* **hg38 -> hg19:** The built-in custom mapping converts hg38 `chrM` to the legacy hg19 target named `chrM` (16,571 bp), following the MITOMAP conversion table. It does **not** label those results as hg19 `chrMT`; the chain preset currently chooses the legacy target for this direction because one source `chrM` cannot by itself indicate which of hg19's two target contigs a caller wants.
+* **hg19 -> hg38:** legacy hg19 `chrM` (Yoruba) is converted with the UCSC alignment, which leaves the 14 rCRS positions mentioned above unmapped. The UCSC chain has no `chrMT`, so records on hg19 `chrMT` go to `.unmapped` (the built-in handling converts them 1:1, because both are rCRS).
+* **hg38 -> hg19:** hg38 `chrM` is converted to legacy hg19 `chrM`, the only mitochondrial target of the UCSC chain; the results are **not** labelled as hg19 `chrMT`.
 * **Conversions involving hs1 (T2T-CHM13v2.0):** Conversion remains enabled and uses the official UCSC chain. LiftOverZ does not replace its mitochondrial alignment with an invented identity map merely because two contigs have the same name or length. Records in gaps of the official chain may remain `.unmapped`; mapped portions continue to convert normally. Some CHM13-derived files explicitly replace the mitochondrial sequence with rCRS, but that is a different FASTA variant and must not be assumed for standard hs1 ([CHM13 reference files](https://github.com/marbl/CHM13)).
-* **Mouse presets (mm9 -> mm10, mm10 <-> mm39):** The configured patch is limited to the source contig named `chrM` with the expected 16,299-bp length. Other contig names are not removed by the patch.
-
-The patcher matches the source contig's literal name and length from the chain header (`tName`/`tSize` as interpreted by `pyliftover`). It does not collapse `chrM` and `chrMT` into one alias. In the hg19 -> hg38 preset, both hg19 contigs therefore get separate behavior: the MITOMAP-based mapping for legacy `chrM` and an identity mapping for rCRS `chrMT`. In the reverse direction, the built-in preset deliberately targets legacy hg19 `chrM`; it cannot infer a caller's preferred destination contig from hg38 `chrM` alone.
+* **Mouse presets (mm9 -> mm10, mm10 <-> mm39):** the UCSC chains contain an exact one-to-one alignment of `chrM` (16,299 bp), so mouse mitochondrial positions do not change.
 
 #### Mitochondrial Contig Names (`chrM`, `chrMT`, `MT`, `M`)
 * **Chain lookup:** `chrM` is matched only to `chrM`/`M`, and `chrMT` only to `chrMT`/`MT`. Un-prefixed `MT`/`M` (Ensembl/NCBI style, always rCRS) prefer `chrMT`, and fall back to `chrM` only if that contig is not the legacy 16,571 bp hg19 one. `chrM` is **not** auto-matched to a chain contig named `MT` (its length is unknown) - use the chromosome mapping file (`chrM  MT`) for that case.
@@ -189,6 +190,7 @@ LiftOverZ fully supports headless execution. If you pass any command-line argume
 * `--no-unmapped` : Do not save unmapped records to a `.unmapped.<ext>` side file
 * `--lang` : Language code for log output (`en`, `ru`, `zh`, `hi`, `es`, `ar`, etc.)
 * `-V, --version` : Print the program version and exit
+* `--licenses` : Print the licenses of LiftOverZ and of the components and data it contains (including the terms of the built-in UCSC chain files) and exit
 
 **Notes:**
 * **Windows:** use `LiftOverZ-cli-windows.exe` in terminals and scripts. The regular `LiftOverZ-windows.exe` is a GUI-subsystem build: it prints nothing to the console and `cmd` does not wait for it to finish.
@@ -254,7 +256,7 @@ MT             chrM
 ```bash
 python -m unittest discover -s tests -v
 ```
-The regression tests cover output-path protection, mitochondrial contig handling (including recognition of the mitochondrial sequence and agreement with the MITOMAP conversion table), chain patching and VCF header rebuilding. `tests/test_pyliftover_api.py` additionally verifies the assumptions made about the real `pyliftover` API and is skipped if `pyliftover` is not installed. The same command runs in the CI workflow before every build.
+The regression tests cover output-path protection, mitochondrial contig handling (including recognition of the mitochondrial sequence and agreement with the MITOMAP conversion table), the built-in data (unmodified UCSC chain files with their README and EULA), the license texts and VCF header rebuilding. `tests/test_pyliftover_api.py` additionally verifies the assumptions made about the real `pyliftover` API and is skipped if `pyliftover` is not installed. The same command runs in the CI workflow before every build.
 
 ---
 
@@ -277,7 +279,7 @@ cd LiftOverZ
 # Install dependencies
 pip install -r requirements.txt
 
-# Download the official UCSC chains and apply the mitochondrial patches (creates ./chains)
+# Download the official UCSC chain files with their README and EULA, and the mtDNA sequences (into ./chains)
 python patch_chains.py
 
 # Run tests
@@ -288,15 +290,21 @@ python liftover_gui.py
 
 # Build a standalone binary
 pyinstaller --onefile --noconsole \
+  --exclude-module readline --exclude-module setuptools --exclude-module pkg_resources \
+  --exclude-module _distutils_hack --exclude-module wheel \
   --add-data "assets/liftoverz.png:assets" \
   --add-data "locales:locales" \
   --add-data "chains:chains" \
+  --add-data "LICENSE:." \
+  --add-data "licenses:licenses" \
   --collect-all tkinterdnd2 \
   --collect-all pyliftover \
   --collect-all pyfaidx \
   --name LiftOverZ liftover_gui.py
 ```
-*(On Windows, replace `:assets`, `:locales` and `:chains` with `;assets`, `;locales` and `;chains` in `--add-data`)*
+*(On Windows, use `;` instead of `:` in `--add-data`, e.g. `"chains;chains"` and `"LICENSE;."`)*
+*(`--exclude-module readline` keeps GNU Readline (GPL), which the Python standard library would otherwise pull in, out of the program; setuptools and wheel are build tools that the program does not need. `LICENSE`, `licenses/` and `chains/` (with the UCSC README and EULA next to the chain files) must be included: the program shows them under **About** and `--licenses`.)*
+*(On Linux the program also contains system libraries (X11, fontconfig, FreeType, Tcl/Tk, OpenSSL ...). To include their licenses, as the release builds do, first make a trial build with `--onedir --distpath dist-scan --workpath build-scan` and the same options, run `bash packaging/collect_linux_notices.sh dist-scan/LiftOverZ licenses/linux`, then build as above.)*
 *(Add `--icon assets/liftoverz.ico` on Windows or `--icon assets/liftoverz.icns` on macOS. The icon files are made from `assets/liftoverz.svg` by `python packaging/make_icons.py` (needs `pip install cairosvg pillow`); run it again after changing the SVG.)*
 *(To get a Windows executable that prints to the terminal and can be used in scripts, build it with `--console` instead of `--noconsole` and `--name LiftOverZ-cli`; this is what the release workflow does for `LiftOverZ-cli-windows.exe`.)*
 
@@ -306,6 +314,17 @@ pyinstaller --onefile --noconsole \
 * Pushing a tag `vX.Y.Z` (it must match `__version__` in `liftover_gui.py`) creates a **draft** release with all files and `SHA256SUMS.txt`. The file names contain no version, so the `releases/latest/download/...` links above always point to the newest release.
 * Publishing the draft starts `.github/workflows/chocolatey.yml`: it fills in the URLs and SHA-256 sums of the release files, packs the Chocolatey packages `liftoverz` (installer) and `liftoverz.portable` (single-file programs), tests installing and uninstalling them and pushes them to Chocolatey when the repository secret `CHOCO_API_KEY` exists. It can also be started by hand for an existing tag (*Run workflow*; with *push* switched off it only builds and tests the packages).
 * Chocolatey versions are immutable: once a version is published there, do not delete and re-create its tag or replace the release files (their checksums are fixed in the package) - release a new version instead.
+* Licenses in the builds: CI checks that `licenses/Python-<version>-LICENSE.txt` exists for the Python version of the build. After changing `python-version` in the workflow, run `python packaging/gen_python_license.py <version> licenses/Python-<version>-LICENSE.txt`, delete the file of the old version and update `licenses/THIRD-PARTY-NOTICES.txt`. Every installation package is also checked for the license texts (`--licenses` and the installed files).
+
+---
+
+### 📜 Licenses and Acknowledgements
+
+* **LiftOverZ** is distributed under the MIT License — see [LICENSE](LICENSE).
+* **UCSC chain files** — the built-in `chains/*.over.chain.gz` are UCSC Chain Files from the [UCSC Genome Browser](https://hgdownload.soe.ucsc.edu/goldenPath/), © 2000 The Regents of the University of California, distributed unmodified. They are **not** covered by the MIT License: UCSC makes them available free of charge only for **non-commercial use by independent researchers and nonprofit organizations**; any other use (for example, at the direction or for the benefit of a for-profit organization) requires a commercial license from UCSC (genome-browser-store-group@ucsc.edu). The terms are in [`chains/README.txt`](chains/README.txt), in the README files of the UCSC download directories (`chains/README.UCSC.<assembly>.txt`) and in the [UCSC End User License Agreement](chains/UCSC-EULA.pdf), which are distributed together with the chain files. LiftOverZ works with any other chain file as well (*Custom Chain File*, `-c <file>`).
+* **Mitochondrial sequences** — `chains/chrM_references.fa.gz` contains NC_012920.1, NC_001807.4 and CP068254.1 from [NCBI](https://www.ncbi.nlm.nih.gov/nuccore/), which places no restrictions on their use. The Yoruba ⇄ rCRS correspondence follows the "Yoruban to rCRS Conversion" table of [MITOMAP](https://www.mitomap.org).
+* **Components of the programs** — Python (PSF License), Tcl/Tk (Tcl/Tk license), pyliftover (MIT), pyfaidx (BSD-3-Clause), packaging (BSD-2-Clause), tkinterdnd2 (MIT) with TkDND (Tcl-style license), the PyInstaller bootloader (GPL-2.0-or-later with the bootloader exception; run-time hooks Apache-2.0), OpenSSL (Apache-2.0), libffi, expat, zlib, bzip2, liblzma and libmpdec; on Windows the Microsoft Visual C++ runtime, on Linux the X11, fontconfig, FreeType, libpng and other libraries of the build system. GNU Readline is not included.
+* Details and the full license texts: [`licenses/`](licenses/) (`THIRD-PARTY-NOTICES.txt`, `Python-3.11-LICENSE.txt`, `Tcl-Tk-LICENSE.txt`, `Apache-2.0.txt`; the Linux programs also contain `licenses/linux/`, made by the build) and [NOTICE.md](NOTICE.md). In the program: the **ℹ About** button, or `--licenses` on the command line. The installation packages also install them: `licenses\` in the program folder (Windows), `/usr/share/doc/liftoverz/` (Linux), `LICENSE.txt` and `THIRD-PARTY-NOTICES.txt` in the disk image (macOS).
 
 ---
 
@@ -314,7 +333,7 @@ pyinstaller --onefile --noconsole \
 
 **LiftOverZ** — это быстрый автономный кроссплатформенный графический инструмент для переноса (liftover) геномных координат между сборками референсного генома (hg19/GRCh37, hg38/GRCh38, T2T-CHM13v2, а также сборками генома мыши).
 
-Программа работает **без установки** как один портативный исполняемый файл (есть и установочные пакеты для Windows, Linux и macOS), содержит **встроенные chain-файлы UCSC с выборочными исправлениями митохондриальных выравниваний**, поддерживает **Drag & Drop**, напрямую работает со сжатыми архивами (`.gz`), сохраняет нотацию хромосом (Ensembl против UCSC), автоматически сортирует координаты, поддерживает **опциональную строгую валидацию по целевой FASTA**, включает 10 языков интерфейса и имеет **полноценную поддержку командной строки (CLI)** для автоматизации.
+Программа работает **без установки** как один портативный исполняемый файл (есть и установочные пакеты для Windows, Linux и macOS), содержит **встроенные chain-файлы UCSC** (без изменений) со **встроенными поправками для митохондриального генома**, поддерживает **Drag & Drop**, напрямую работает со сжатыми архивами (`.gz`), сохраняет нотацию хромосом (Ensembl против UCSC), автоматически сортирует координаты, поддерживает **опциональную строгую валидацию по целевой FASTA**, включает 10 языков интерфейса и имеет **полноценную поддержку командной строки (CLI)** для автоматизации.
 
 ---
 
@@ -334,7 +353,7 @@ pyinstaller --onefile --noconsole \
   * macOS на процессорах Apple Silicon M1/M2/M3/M4 (`LiftOverZ-macos-arm64`)
   * macOS на процессорах Intel (`LiftOverZ-macos-intel`)
   * Установочные версии: `LiftOverZ-windows-installation.exe`, `LiftOverZ-linux-installation.deb`, `LiftOverZ-macos-arm64-installation.dmg`, `LiftOverZ-macos-intel-installation.dmg`
-* **Встроенные цепочки UCSC и выборочные исправления:** Популярные цепочки для человека и мыши включены в программу. Скрипт `patch_chains.py` скачивает недостающие цепочки UCSC, проверяет файлы и применяет патчи с учётом имени и длины исходного контига. Устаревший hg19 `chrM` (переносится по таблице MITOMAP Yoruba → rCRS) обрабатывается отдельно от актуального hg19 `chrMT`; для последнего задаётся прямое соответствие rCRS -> hg38 `chrM`. Для цепочек с hs1 сохраняется официальное митохондриальное выравнивание, а не добавляется неподтверждённое тождественное сопоставление.
+* **Встроенные цепочки UCSC:** Популярные цепочки для человека и мыши включены в программу в точности такими, какими их публикует UCSC, вместе с условиями их использования (бесплатно для некоммерческих целей — см. [Лицензии](#-лицензии-и-благодарности)). Скрипт `patch_chains.py` скачивает недостающие файлы и проверяет их. Координаты митохондрии LiftOverZ исправляет сам во время переноса (следующий пункт); chain-файлы не изменяются.
 * **Распознавание митохондриального референса:** В программу встроены три последовательности мтДНК человека (rCRS, Yoruba, CHM13), поэтому последовательность, которую на самом деле использует входной файл, определяется по его `REF`-аллелям (или по заголовку и имени), а не угадывается по имени контига; координаты переносятся по выравниванию, согласованному с MITOMAP.
 * **Ссылка на каталог chain-файлов UCSC:** Нужна другая пара сборок? В программе есть ссылка на <https://hgdownload.soe.ucsc.edu/goldenPath> (цепочки лежат в `<сборка>/liftOver/`, например `hg19/liftOver/hg19ToHg38.over.chain.gz`). Скачайте файл и перетащите его в поле chain-файла либо нажмите **Обзор...**.
 * **Умное сохранение стиля префиксов и валидность заголовков VCF:** 
@@ -352,6 +371,7 @@ pyinstaller --onefile --noconsole \
 * **Прозрачная работа с Gzip / BGZF:** Чтение `.gz` / `.bgz` (определяется по сигнатуре файла, а не по расширению) без предварительной распаковки. Выходные файлы с расширением `.gz` или `.bgz` записываются как настоящий **BGZF** (блочный gzip, реализован встроенно, без дополнительных зависимостей), поэтому их можно сразу индексировать командами `tabix -p vcf out.vcf.gz` или `bcftools index`.
 * **Аудит неперенесённых строк:** Запись пропущенных строк (включая некорректные и те, у которых `REF` пересекает разрыв выравнивания) в отдельный файл того же формата с заголовком входного файла: `result.unmapped.vcf`, `result.unmapped.bed`, `result.unmapped.wig` и т. д. (сжатый так же, как результат). Выходной файл и служебные файлы защищены от случайной перезаписи входных данных.
 * **Мультиязычность (i18n):** Встроенная поддержка 10 языков (английский, русский, латышский, немецкий, испанский, литовский, эстонский, китайский, хинди, арабский) с автоопределением языка системы.
+* **О программе и лицензии:** кнопка **ℹ О программе** показывает версию, лицензию, условия встроенных chain-файлов UCSC и полные тексты всех лицензий, входящих в программу; в командной строке — `--licenses`.
 
 ---
 
@@ -385,6 +405,8 @@ pyinstaller --onefile --noconsole \
   * mm10 (GRCm38) ⇄ mm39 (GRCm39)
   * mm9 (NCBI37) → mm10 (GRCm38)
 
+Это официальные файлы UCSC без изменений; UCSC разрешает бесплатно использовать их только в некоммерческих целях (см. [Лицензии](#-лицензии-и-благодарности)). Можно использовать и любой другой chain-файл.
+
 #### Три разные митохондриальные последовательности человека
 Одно и то же имя контига `chrM` в разных референсах означает разные последовательности:
 
@@ -394,7 +416,7 @@ pyinstaller --onefile --noconsole \
 | Yoruba | NC_001807.4 | 16 571 п. н. | UCSC hg18/hg19 `chrM` |
 | CHM13 | CP068254.1 | 16 569 п. н.; кольцо «разрезано» у позиции 577 rCRS | T2T-CHM13v2.0 / hs1 `chrM` |
 
-По сравнению с rCRS в последовательности Yoruba есть три вставки по одному C (309.1C, 315.1C, 16193.1C), нет заглушки 3107 и 38 замен ([MITOMAP: Yoruban to rCRS Conversion](https://www.mitomap.org/foswiki/bin/view/MITOMAP/YorubanConversion)). Официальная цепочка UCSC hg19 ⇄ hg38 кодирует каждую такую замену парой однонуклеотидных разрывов, поэтому 14 позиций rCRS вообще не переносятся — среди них маркеры гаплогрупп 150, 195, 263, 310, 11719, 15301, 15326, 16183 и 16223. Поэтому во встроенные цепочки hg19 ⇄ hg38 записана цепочка `chrM`, построенная по таблице конверсии MITOMAP (метод 2); не переносятся только заглушка rCRS 3107 и три вставки Yoruba.
+По сравнению с rCRS в последовательности Yoruba есть три вставки по одному C (309.1C, 315.1C, 16193.1C), нет заглушки 3107 и 38 замен ([MITOMAP: Yoruban to rCRS Conversion](https://www.mitomap.org/foswiki/bin/view/MITOMAP/YorubanConversion)). Официальная цепочка UCSC hg19 ⇄ hg38 кодирует каждую такую замену парой однонуклеотидных разрывов, поэтому 14 позиций rCRS вообще не переносятся — среди них маркеры гаплогрупп 150, 195, 263, 310, 11719, 15301, 15326, 16183 и 16223. Поэтому координаты митохондрии LiftOverZ переносит сам, по таблице конверсии MITOMAP (метод 2), а не по цепочке (см. ниже); не переносятся только заглушка rCRS 3107 и три вставки Yoruba.
 
 #### Автоматическое распознавание митохондриальной последовательности
 Имя контига не говорит надёжно, к какой последовательности относятся координаты (например, данные b37, где `MT` просто переименовали в `chrM`, — это rCRS, а не Yoruba). Поэтому LiftOverZ содержит три последовательности из таблицы выше (`chains/chrM_references.fa.gz`, около 9 КБ) и решает отдельно для каждого митохондриального контига входного файла:
@@ -410,21 +432,19 @@ pyinstaller --onefile --noconsole \
 
 Так происходит, если имя chain-файла указывает на сборки человека (`hg18`, `hg19`/`GRCh37`, `hg38`/`GRCh38`, `hs1`/`chm13v2`, например `hg19ToHg38.over.chain.gz`) и включено *авто-сопоставление префикса 'chr'*. В остальных случаях (другие виды, нестандартные имена цепочек, `--no-auto-chr` или целевая FASTA, митохондрия которой не совпадает ни с одной встроенной) записи митохондрии переносятся по chain-файлу, как описано ниже.
 
-#### Запасной путь: обработка по chain-файлу с учётом имён (`chrM` и `chrMT`)
+#### Запасной путь: chain-файл (`chrM` и `chrMT`)
 
-Для человеческих сборок **`chrM` и `chrMT` нельзя автоматически считать синонимами**:
+Если встроенная обработка не применяется, записи митохондрии переносятся по chain-файлу как есть. Для человеческих сборок **`chrM` и `chrMT` нельзя автоматически считать синонимами**:
 
 * **В hg19 есть два разных митохондриальных контига.** Устаревший `chrM` имеет длину 16 571 п. н. и соответствует старой последовательности NC_001807. Актуальный `chrMT` имеет длину 16 569 п. н. и соответствует rCRS, NC_012920.1. Это различие описано в [FAQ UCSC Genome Browser](https://genome.ucsc.edu/FAQ/FAQgenes.html#mito).
 * **В hg38 контиг `chrM` — это rCRS длиной 16 569 п. н.** Поэтому координаты hg19 `chrM` и hg19 `chrMT` не взаимозаменяемы, хотя оба контига являются митохондриальными.
 
-При применении пользовательских исправлений LiftOverZ учитывает буквальное имя исходного контига и его длину:
+Со встроенными цепочками UCSC это означает:
 
-* **hg19 -> hg38:** цепочка по таблице MITOMAP заменяет только исходный контиг с именем `chrM` и длиной 16 571 п. н. Отдельно для исходного `chrMT` (rCRS NC_012920.1, 16 569 п. н.) задаётся явное тождественное соответствие 1:1 с hg38 `chrM`, поскольку это одна и та же референсная последовательность. Таким образом, два контига hg19 обрабатываются раздельно.
-* **hg38 -> hg19:** встроенная пользовательская цепочка переносит координаты hg38 `chrM` в устаревший целевой контиг hg19 `chrM` длиной 16 571 п. н. по таблице MITOMAP. Результаты не переименовываются в hg19 `chrMT`: один исходный контиг hg38 `chrM` сам по себе не позволяет определить, какой из двух целевых контигов hg19 предпочитает пользователь, поэтому текущий пресет намеренно выбирает устаревший `chrM`.
+* **hg19 -> hg38:** устаревший hg19 `chrM` (Yoruba) переносится по выравниванию UCSC, в котором 14 упомянутых выше позиций rCRS не переносятся. В цепочке UCSC нет `chrMT`, поэтому записи на hg19 `chrMT` попадают в `.unmapped` (встроенная обработка переносит их 1:1: обе последовательности — rCRS).
+* **hg38 -> hg19:** hg38 `chrM` переносится в устаревший hg19 `chrM` — единственную митохондрию в цепочке UCSC; результаты **не** переименовываются в hg19 `chrMT`.
 * **Преобразования с hs1 (T2T-CHM13v2.0):** конвертация не отключается — используется официальная цепочка UCSC. LiftOverZ не подменяет митохондриальное выравнивание искусственным тождественным соответствием только потому, что имена или длины контигов совпадают. Участки, отсутствующие в официальной цепочке, могут попасть в `.unmapped`, но все реально сопоставленные участки продолжают конвертироваться. Существуют отдельные варианты FASTA на основе CHM13, в которых митохондрия заменена на rCRS; эту замену нельзя автоматически предполагать для стандартной hs1 ([файлы референса CHM13](https://github.com/marbl/CHM13)).
-* **Мышиные пресеты (mm9 -> mm10, mm10 <-> mm39):** исправление применяется только к исходному контигу с именем `chrM` и ожидаемой длиной 16 299 п. н. Контиги с другими именами этим патчем не удаляются.
-
-Патчер сопоставляет буквальное имя и длину исходного контига из заголовка chain-файла (`tName`/`tSize` в интерпретации `pyliftover`). Он не объединяет `chrM` и `chrMT` в один псевдоним. В направлении hg19 -> hg38 устаревший `chrM` получает отображение по таблице MITOMAP, а текущий rCRS-контиг `chrMT` — отдельное тождественное отображение. В обратном направлении пресет намеренно направляет координаты в устаревший целевой `chrM`: имя исходного hg38 `chrM` не показывает, какой именно из двух контигов hg19 пользователь хочет получить.
+* **Мышиные пресеты (mm9 -> mm10, mm10 <-> mm39):** в цепочках UCSC `chrM` (16 299 п. н.) выровнена точно один к одному, поэтому позиции митохондрии мыши не меняются.
 
 #### Имена митохондриального контига (`chrM`, `chrMT`, `MT`, `M`)
 * **Поиск в цепочке:** `chrM` сопоставляется только с `chrM`/`M`, а `chrMT` — только с `chrMT`/`MT`. Имена без префикса `MT`/`M` (стиль Ensembl/NCBI, всегда rCRS) предпочитают `chrMT` и переходят к `chrM` лишь тогда, когда это не legacy-контиг hg19 длиной 16 571 п.н. `chrM` **не** сопоставляется автоматически с контигом цепочки `MT` (длина входного контига неизвестна) — для такого случая используйте файл соответствия хромосом (`chrM  MT`).
@@ -491,6 +511,7 @@ LiftOverZ полностью поддерживает работу в терми
 * `--no-unmapped` : Не создавать файл `.unmapped.<расширение>` для пропущенных записей
 * `--lang` : Код языка для вывода в консоль (`en`, `ru`, `zh`, `hi`, `es`, `ar`, и т.д.)
 * `-V, --version` : Показать версию программы и выйти
+* `--licenses` : Вывести лицензии LiftOverZ и входящих в программу компонентов и данных (в том числе условия встроенных chain-файлов UCSC) и выйти
 
 **Примечания:**
 * **Windows:** в терминале и скриптах используйте `LiftOverZ-cli-windows.exe`. Обычный `LiftOverZ-windows.exe` — сборка с GUI-подсистемой: она ничего не выводит в консоль, а `cmd` не дожидается её завершения.
@@ -556,7 +577,7 @@ MT             chrM
 ```bash
 python -m unittest discover -s tests -v
 ```
-Регрессионные тесты покрывают защиту выходных путей, обработку митохондриальных контигов (включая распознавание митохондриальной последовательности и совпадение с таблицей конверсии MITOMAP), патчинг chain-файлов и пересборку заголовка VCF. `tests/test_pyliftover_api.py` дополнительно проверяет допущения о настоящем API `pyliftover` и пропускается, если `pyliftover` не установлен. Та же команда выполняется в CI перед каждой сборкой.
+Регрессионные тесты покрывают защиту выходных путей, обработку митохондриальных контигов (включая распознавание митохондриальной последовательности и совпадение с таблицей конверсии MITOMAP), встроенные данные (неизменённые chain-файлы UCSC с их README и EULA), тексты лицензий и пересборку заголовка VCF. `tests/test_pyliftover_api.py` дополнительно проверяет допущения о настоящем API `pyliftover` и пропускается, если `pyliftover` не установлен. Та же команда выполняется в CI перед каждой сборкой.
 
 ---
 
@@ -579,7 +600,7 @@ cd LiftOverZ
 # Установка зависимостей
 pip install -r requirements.txt
 
-# Скачивание официальных цепочек UCSC и применение митохондриальных патчей (создаёт папку ./chains)
+# Скачивание официальных chain-файлов UCSC с их README и EULA и последовательностей мтДНК (в папку ./chains)
 python patch_chains.py
 
 # Запуск тестов
@@ -590,15 +611,21 @@ python liftover_gui.py
 
 # Сборка автономного бинарника
 pyinstaller --onefile --noconsole \
+  --exclude-module readline --exclude-module setuptools --exclude-module pkg_resources \
+  --exclude-module _distutils_hack --exclude-module wheel \
   --add-data "assets/liftoverz.png:assets" \
   --add-data "locales:locales" \
   --add-data "chains:chains" \
+  --add-data "LICENSE:." \
+  --add-data "licenses:licenses" \
   --collect-all tkinterdnd2 \
   --collect-all pyliftover \
   --collect-all pyfaidx \
   --name LiftOverZ liftover_gui.py
 ```
-*(В Windows замените разделители двоеточия `:assets`, `:locales` и `:chains` на точку с запятой `;assets`, `;locales` и `;chains` в `--add-data`)*
+*(В Windows в `--add-data` вместо `:` пишется `;`, например `"chains;chains"` и `"LICENSE;."`)*
+*(`--exclude-module readline` не пускает в программу GNU Readline (GPL), которую иначе подтянула бы стандартная библиотека Python; setuptools и wheel — инструменты сборки, программе они не нужны. `LICENSE`, `licenses/` и `chains/` (README и EULA UCSC рядом с chain-файлами) обязательно включаются: программа показывает их в окне **О программе** и по `--licenses`.)*
+*(В Linux в программу входят и системные библиотеки (X11, fontconfig, FreeType, Tcl/Tk, OpenSSL...). Чтобы включить их лицензии, как в релизных сборках, сначала сделайте пробную сборку с `--onedir --distpath dist-scan --workpath build-scan` и теми же параметрами, выполните `bash packaging/collect_linux_notices.sh dist-scan/LiftOverZ licenses/linux` и затем соберите программу, как выше.)*
 *(Добавьте `--icon assets/liftoverz.ico` в Windows или `--icon assets/liftoverz.icns` в macOS. Файлы значка делаются из `assets/liftoverz.svg` командой `python packaging/make_icons.py` (нужно `pip install cairosvg pillow`); после правки SVG её нужно запустить снова.)*
 *(Чтобы получить exe для Windows, который выводит текст в терминал и годится для скриптов, соберите его с `--console` вместо `--noconsole` и `--name LiftOverZ-cli`; именно так release-workflow собирает `LiftOverZ-cli-windows.exe`.)*
 
@@ -608,3 +635,14 @@ pyinstaller --onefile --noconsole \
 * Push тега `vX.Y.Z` (он должен совпадать с `__version__` в `liftover_gui.py`) создаёт **черновик** релиза со всеми файлами и `SHA256SUMS.txt`. В именах файлов нет версии, поэтому ссылки `releases/latest/download/...` выше всегда ведут на последний релиз.
 * Публикация черновика запускает `.github/workflows/chocolatey.yml`: он подставляет ссылки и SHA-256 файлов релиза, собирает пакеты Chocolatey `liftoverz` (установщик) и `liftoverz.portable` (однофайловые программы), проверяет их установку и удаление и публикует их в Chocolatey, если в репозитории есть секрет `CHOCO_API_KEY`. Его можно запустить и вручную для существующего тега (*Run workflow*; с выключенным *push* пакеты только собираются и проверяются).
 * Версии в Chocolatey неизменяемы: после публикации версии там нельзя удалять и пересоздавать её тег или заменять файлы релиза (их контрольные суммы записаны в пакет) — выпускайте новую версию.
+* Лицензии в сборках: CI проверяет, что для версии Python сборки есть `licenses/Python-<версия>-LICENSE.txt`. После смены `python-version` в workflow выполните `python packaging/gen_python_license.py <версия> licenses/Python-<версия>-LICENSE.txt`, удалите файл прежней версии и поправьте `licenses/THIRD-PARTY-NOTICES.txt`. В каждом установочном пакете проверяются и тексты лицензий (`--licenses` и установленные файлы).
+
+---
+
+### 📜 Лицензии и благодарности
+
+* **LiftOverZ** распространяется под лицензией MIT — см. [LICENSE](LICENSE).
+* **Chain-файлы UCSC** — встроенные `chains/*.over.chain.gz` — это UCSC Chain Files из [UCSC Genome Browser](https://hgdownload.soe.ucsc.edu/goldenPath/), © 2000 The Regents of the University of California, распространяемые без изменений. Лицензия MIT на них **не** распространяется: UCSC разрешает бесплатно использовать их только **в некоммерческих целях независимым исследователям и некоммерческим организациям**; для любого другого использования (например, по указанию или в интересах коммерческой организации) нужна коммерческая лицензия UCSC (genome-browser-store-group@ucsc.edu). Условия — в [`chains/README.txt`](chains/README.txt), в README каталогов загрузки UCSC (`chains/README.UCSC.<сборка>.txt`) и в [лицензионном соглашении UCSC](chains/UCSC-EULA.pdf), которые распространяются вместе с chain-файлами. LiftOverZ работает и с любым другим chain-файлом (*пользовательский chain-файл*, `-c <файл>`).
+* **Митохондриальные последовательности** — `chains/chrM_references.fa.gz` содержит NC_012920.1, NC_001807.4 и CP068254.1 из [NCBI](https://www.ncbi.nlm.nih.gov/nuccore/), который не ограничивает их использование. Соответствие Yoruba ⇄ rCRS следует таблице «Yoruban to rCRS Conversion» базы [MITOMAP](https://www.mitomap.org).
+* **Компоненты программ** — Python (лицензия PSF), Tcl/Tk (лицензия Tcl/Tk), pyliftover (MIT), pyfaidx (BSD-3-Clause), packaging (BSD-2-Clause), tkinterdnd2 (MIT) с TkDND (лицензия в стиле Tcl), загрузчик PyInstaller (GPL-2.0-or-later с исключением для загрузчика; runtime-хуки — Apache-2.0), OpenSSL (Apache-2.0), libffi, expat, zlib, bzip2, liblzma и libmpdec; в Windows — среда выполнения Microsoft Visual C++, в Linux — библиотеки X11, fontconfig, FreeType, libpng и другие из системы сборки. GNU Readline в программы не входит.
+* Подробности и полные тексты лицензий: [`licenses/`](licenses/) (`THIRD-PARTY-NOTICES.txt`, `Python-3.11-LICENSE.txt`, `Tcl-Tk-LICENSE.txt`, `Apache-2.0.txt`; в программах для Linux есть и `licenses/linux/`, его делает сборка) и [NOTICE.md](NOTICE.md). В программе — кнопка **ℹ О программе** или `--licenses` в командной строке. Установочные пакеты ставят их и на диск: `licenses\` в папке программы (Windows), `/usr/share/doc/liftoverz/` (Linux), `LICENSE.txt` и `THIRD-PARTY-NOTICES.txt` в образе диска (macOS).

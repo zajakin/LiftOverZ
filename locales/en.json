@@ -70,5 +70,15 @@
   "preset_hs1_to_hg19": "Human: T2T-CHM13v2.0 (hs1) → hg19 (GRCh37)",
   "preset_mm10_to_mm39": "Mouse: mm10 (GRCm38) → mm39 (GRCm39)",
   "preset_mm39_to_mm10": "Mouse: mm39 (GRCm39) → mm10 (GRCm38)",
-  "preset_mm9_to_mm10": "Mouse: mm9 (NCBI37) → mm10 (GRCm38)"
+  "preset_mm9_to_mm10": "Mouse: mm9 (NCBI37) → mm10 (GRCm38)",
+  "btn_about": "ℹ About",
+  "about_title": "About LiftOverZ",
+  "about_description": "Converts genomic coordinates of VCF, gVCF, BED, GFF/GTF, Wiggle and MAF files between genome assemblies.",
+  "about_license": "Free software under the MIT License",
+  "about_ucsc_title": " Built-in chain files (UCSC) ",
+  "about_ucsc_note": "The built-in chain files belong to the University of California and are distributed unmodified. UCSC makes them available free of charge only for non-commercial use by independent researchers and nonprofit organizations; any other use (for example, by or for a company) requires a commercial license from UCSC. LiftOverZ works with your own chain files as well.",
+  "about_ucsc_eula": "UCSC license agreement (EULA) ↗",
+  "about_documents": "License texts:",
+  "about_no_documents": "The license texts were not found. They are available at https://github.com/zajakin/LiftOverZ/tree/main/licenses",
+  "btn_close": "Close"
 }

@@ -24,6 +24,18 @@ jobs:
         shell: bash
     env:
       PYTHONUTF8: '1'   # кириллица в выводе patch_chains.py не должна падать на Windows (cp1252)
+      # Общие параметры PyInstaller. В программу входят её данные и тексты лицензий: LICENSE, licenses/
+      # и chains/ (README и EULA UCSC лежат рядом с chain-файлами, как требуют условия UCSC).
+      # readline (GPL) и инструменты сборки (setuptools, wheel) программе не нужны и в неё не попадают.
+      PYI_OPTS: >-
+        --exclude-module readline --exclude-module setuptools --exclude-module pkg_resources
+        --exclude-module _distutils_hack --exclude-module wheel
+        --add-data assets/liftoverz.png${{ matrix.data_sep }}assets
+        --add-data locales${{ matrix.data_sep }}locales
+        --add-data chains${{ matrix.data_sep }}chains
+        --add-data LICENSE${{ matrix.data_sep }}.
+        --add-data licenses${{ matrix.data_sep }}licenses
+        --collect-all tkinterdnd2 --collect-all pyliftover --collect-all pyfaidx
     strategy:
       fail-fast: false
       matrix:
@@ -111,12 +123,36 @@ jobs:
         # Включая проверку допущений о реальном API pyliftover; падение теста останавливает сборку
         run: python -m unittest discover -s tests -v
 
-      - name: Download and patch chain files (UCSC)
-        # Скачивает недостающие chain-файлы и исправляет в них цепочки chrM; при любой ошибке сборка останавливается
+      - name: Download and check the built-in data (UCSC, NCBI)
+        # Недостающие chain-файлы UCSC (без изменений), README каталогов UCSC и EULA, мтДНК из NCBI;
+        # при любой ошибке сборка останавливается
         run: python patch_chains.py
 
+      - name: Check the license files
+        # Лицензия Python — для версии Python этой сборки (packaging/gen_python_license.py)
+        run: |
+          PYV=$(python -c "import sys; print('%d.%d' % sys.version_info[:2])")
+          f="licenses/Python-${PYV}-LICENSE.txt"
+          if [ ! -f "$f" ]; then
+            echo "::error::$f is missing: python packaging/gen_python_license.py ${PYV} $f (and update licenses/THIRD-PARTY-NOTICES.txt)"; exit 1
+          fi
+          grep -qF "Python-${PYV}-LICENSE.txt" licenses/THIRD-PARTY-NOTICES.txt || { echo "::error::THIRD-PARTY-NOTICES.txt does not name Python ${PYV}"; exit 1; }
+          if [ "$(ls licenses/Python-*-LICENSE.txt | wc -l)" -ne 1 ]; then echo "::error::Remove the license files of other Python versions"; exit 1; fi
+          for f in LICENSE licenses/THIRD-PARTY-NOTICES.txt licenses/Tcl-Tk-LICENSE.txt licenses/Apache-2.0.txt chains/README.txt chains/UCSC-EULA.pdf; do
+            test -f "$f" || { echo "::error::$f is missing"; exit 1; }
+          done
+
+      - name: Licenses of the Linux system libraries (licenses/linux)
+        if: runner.os == 'Linux'
+        # PyInstaller кладёт в программу библиотеки системы (X11, fontconfig, FreeType, Tcl/Tk, OpenSSL...):
+        # пробная сборка onedir показывает, какие; файлы copyright их пакетов войдут в программу с licenses/
+        run: |
+          pyinstaller --onedir --noconfirm --distpath dist-scan --workpath build-scan $PYI_OPTS --name ${{ matrix.bin_name }} liftover_gui.py
+          bash packaging/collect_linux_notices.sh "dist-scan/${{ matrix.bin_name }}" licenses/linux
+          rm -rf dist-scan build-scan
+
       - name: Build Standalone Executable with PyInstaller
-        run: pyinstaller --onefile ${{ matrix.window_flag }} ${{ matrix.icon_flag }} --add-data "assets/liftoverz.png${{ matrix.data_sep }}assets" --add-data "locales${{ matrix.data_sep }}locales" --add-data "chains${{ matrix.data_sep }}chains" --collect-all tkinterdnd2 --collect-all pyliftover --collect-all pyfaidx --name ${{ matrix.bin_name }} liftover_gui.py
+        run: pyinstaller --onefile ${{ matrix.window_flag }} ${{ matrix.icon_flag }} $PYI_OPTS --name ${{ matrix.bin_name }} liftover_gui.py
 
       - name: Rename executable for Release
         run: mv ${{ matrix.out_binary }} ${{ matrix.asset_name }}
@@ -143,16 +179,28 @@ jobs:
           printf 'chr1\t1000000\t1000100\n' > smoke.bed
           liftoverz -i smoke.bed -c hg19ToHg38.over.chain.gz -o smoke.out.bed
           grep -q $'^chr1\t1064620\t1064720' smoke.out.bed
+          # лицензии: внутри программы (--licenses) и в /usr/share/doc/liftoverz
+          liftoverz --licenses > licenses.out
+          for s in 'UCSC Chain Files' 'licenses/THIRD-PARTY-NOTICES.txt' 'licenses/linux/README.txt' 'PYTHON SOFTWARE FOUNDATION LICENSE'; do
+            grep -qF "$s" licenses.out || { echo "::error::--licenses lacks: $s"; exit 1; }
+          done
+          for f in copyright THIRD-PARTY-NOTICES.txt linux/README.txt chains/README.txt chains/UCSC-EULA.pdf; do
+            test -f "/usr/share/doc/liftoverz/$f" || { echo "::error::/usr/share/doc/liftoverz/$f is missing"; exit 1; }
+          done
           test -f /usr/share/applications/liftoverz.desktop
           test -f /usr/share/icons/hicolor/256x256/apps/liftoverz.png
           test -f /usr/share/icons/hicolor/scalable/apps/liftoverz.svg
           sudo apt-get remove -y liftoverz
-          if command -v liftoverz; then echo "::error::liftoverz is still installed"; exit 1; fi
+          # bash помнит путь к уже запускавшейся команде и после её удаления: проверяем файл и dpkg
+          hash -r
+          if [ -e /usr/bin/liftoverz ] || dpkg-query -W -f='${Status}' liftoverz 2>/dev/null | grep -q 'install ok installed'; then
+            echo "::error::liftoverz is still installed"; exit 1
+          fi
 
       # --- macOS: бандл LiftOverZ.app (onedir: однофайловый режим внутри .app устарел) в образе .dmg ---
       - name: Build the macOS app bundle (LiftOverZ.app)
         if: runner.os == 'macOS'
-        run: pyinstaller --windowed --noconfirm --distpath dist-app --workpath build-app --osx-bundle-identifier com.github.zajakin.liftoverz --icon assets/liftoverz.icns --add-data "assets/liftoverz.png:assets" --add-data "locales:locales" --add-data "chains:chains" --collect-all tkinterdnd2 --collect-all pyliftover --collect-all pyfaidx --name LiftOverZ liftover_gui.py
+        run: pyinstaller --windowed --noconfirm --distpath dist-app --workpath build-app --osx-bundle-identifier com.github.zajakin.liftoverz --icon assets/liftoverz.icns $PYI_OPTS --name LiftOverZ liftover_gui.py
 
       - name: Build the macOS installation disk image (.dmg)
         if: runner.os == 'macOS'
@@ -170,6 +218,12 @@ jobs:
           printf 'chr1\t1000000\t1000100\n' > smoke.bed
           "$MNT/LiftOverZ.app/Contents/MacOS/LiftOverZ" -i smoke.bed -c hg19ToHg38.over.chain.gz -o smoke.out.bed
           grep -q $'^chr1\t1064620\t1064720' smoke.out.bed
+          # лицензии: внутри программы (--licenses) и в образе
+          "$MNT/LiftOverZ.app/Contents/MacOS/LiftOverZ" --licenses > licenses.out
+          grep -qF 'UCSC Chain Files' licenses.out
+          grep -qF 'licenses/THIRD-PARTY-NOTICES.txt' licenses.out
+          test -f "$MNT/LICENSE.txt"
+          test -f "$MNT/THIRD-PARTY-NOTICES.txt"
           hdiutil detach "$MNT"
 
       - name: Upload the installation package
@@ -227,8 +281,15 @@ jobs:
           $p = Start-Process -FilePath .\LiftOverZ-windows-installation.exe -ArgumentList '/S' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Installer exit code $($p.ExitCode)" }
           $dir = Join-Path $env:ProgramFiles 'LiftOverZ'
-          foreach ($f in 'LiftOverZ.exe', 'LiftOverZ-cli.exe', 'LICENSE.txt', 'uninstall.exe') {
+          foreach ($f in 'LiftOverZ.exe', 'LiftOverZ-cli.exe', 'LICENSE.txt', 'uninstall.exe',
+                         'licenses\THIRD-PARTY-NOTICES.txt', 'licenses\chains\README.txt', 'licenses\chains\UCSC-EULA.pdf') {
             if (-not (Test-Path (Join-Path $dir $f))) { throw "$f is missing in $dir" }
+          }
+          # The license texts are inside the program as well (--licenses).
+          $lic = & (Join-Path $dir 'LiftOverZ-cli.exe') --licenses | Out-String
+          if ($LASTEXITCODE -ne 0) { throw "LiftOverZ-cli --licenses failed" }
+          foreach ($s in 'UCSC Chain Files', 'licenses/THIRD-PARTY-NOTICES.txt', 'PYTHON SOFTWARE FOUNDATION LICENSE') {
+            if (-not $lic.Contains($s)) { throw "--licenses lacks: $s" }
           }
           $out = & (Join-Path $dir 'LiftOverZ-cli.exe') --version
           Write-Host $out
@@ -242,6 +303,7 @@ jobs:
           $u = Start-Process -FilePath (Join-Path $dir 'uninstall.exe') -ArgumentList '/S', "_?=$dir" -Wait -PassThru
           if ($u.ExitCode -ne 0) { throw "Uninstaller exit code $($u.ExitCode)" }
           if (Test-Path (Join-Path $dir 'LiftOverZ.exe')) { throw "LiftOverZ.exe was not removed" }
+          if (Test-Path (Join-Path $dir 'licenses')) { throw "The licenses folder was not removed" }
           if (Test-Path 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\LiftOverZ') { throw "The uninstall registry key was not removed" }
 
       - name: Upload the installer

@@ -70,5 +70,15 @@
   "preset_hs1_to_hg19": "人类: T2T-CHM13v2.0 (hs1) → hg19 (GRCh37)",
   "preset_mm10_to_mm39": "小鼠: mm10 (GRCm38) → mm39 (GRCm39)",
   "preset_mm39_to_mm10": "小鼠: mm39 (GRCm39) → mm10 (GRCm38)",
-  "preset_mm9_to_mm10": "小鼠: mm9 (NCBI37) → mm10 (GRCm38)"
+  "preset_mm9_to_mm10": "小鼠: mm9 (NCBI37) → mm10 (GRCm38)",
+  "btn_about": "ℹ 关于",
+  "about_title": "关于 LiftOverZ",
+  "about_description": "在不同基因组版本之间转换 VCF、gVCF、BED、GFF/GTF、Wiggle 和 MAF 文件的基因组坐标。",
+  "about_license": "基于 MIT 许可证的自由软件",
+  "about_ucsc_title": " 内置 Chain 文件 (UCSC) ",
+  "about_ucsc_note": "内置的 Chain 文件归加利福尼亚大学所有，并按原样分发。UCSC 仅允许独立研究人员和非营利组织免费将其用于非商业用途；任何其他用途（例如由公司使用或为公司使用）都需要获得 UCSC 的商业许可。LiftOverZ 也可以使用您自己的 Chain 文件。",
+  "about_ucsc_eula": "UCSC 许可协议 (EULA) ↗",
+  "about_documents": "许可证文本：",
+  "about_no_documents": "未找到许可证文本。可在 https://github.com/zajakin/LiftOverZ/tree/main/licenses 查看",
+  "btn_close": "关闭"
 }

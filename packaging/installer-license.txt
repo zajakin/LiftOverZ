@@ -1,0 +1,18 @@
+LiftOverZ is free software, distributed under the MIT License (LICENSE.txt in the
+installation folder).
+
+The chain files built into LiftOverZ are UCSC Chain Files of the UCSC Genome Browser,
+Copyright (c) 2000 The Regents of the University of California - All Rights Reserved.
+They are NOT covered by the MIT License. UCSC makes them available free for
+non-commercial use by Independent Researchers and Nonprofit Organizations; any other
+use (for example, at the direction or for the benefit of a for-profit organization)
+requires a commercial license from UCSC (genome-browser-store-group@ucsc.edu).
+Downloading or using them indicates acceptance of the UCSC End User License Agreement
+(licenses\chains\UCSC-EULA.pdf in the installation folder,
+https://genome.ucsc.edu/license/EULA.pdf). LiftOverZ works with chain files of your
+own as well.
+
+The programs also contain third-party components (Python, Tcl/Tk, pyliftover, pyfaidx,
+packaging, tkinterdnd2, TkDND, the PyInstaller bootloader and others) under their own
+licenses. All license texts are installed in the licenses folder; LiftOverZ shows them
+with the About button.

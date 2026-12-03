@@ -231,3 +231,7 @@ build-app/
 /win-artifacts/
 LiftOverZ-*-installation.*
 
+# Лицензии системных библиотек Linux: собирает packaging/collect_linux_notices.sh при сборке
+/licenses/linux/
+dist-scan/
+build-scan/

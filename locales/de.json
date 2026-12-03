@@ -70,5 +70,15 @@
   "preset_hs1_to_hg19": "Mensch: T2T-CHM13v2.0 (hs1) → hg19 (GRCh37)",
   "preset_mm10_to_mm39": "Maus: mm10 (GRCm38) → mm39 (GRCm39)",
   "preset_mm39_to_mm10": "Maus: mm39 (GRCm39) → mm10 (GRCm38)",
-  "preset_mm9_to_mm10": "Maus: mm9 (NCBI37) → mm10 (GRCm38)"
+  "preset_mm9_to_mm10": "Maus: mm9 (NCBI37) → mm10 (GRCm38)",
+  "btn_about": "ℹ Über",
+  "about_title": "Über LiftOverZ",
+  "about_description": "Überträgt genomische Koordinaten von VCF-, gVCF-, BED-, GFF/GTF-, Wiggle- und MAF-Dateien zwischen Genom-Assemblies.",
+  "about_license": "Freie Software unter der MIT-Lizenz",
+  "about_ucsc_title": " Mitgelieferte Chain-Dateien (UCSC) ",
+  "about_ucsc_note": "Die mitgelieferten Chain-Dateien gehören der University of California und werden unverändert weitergegeben. UCSC stellt sie nur für die nichtkommerzielle Nutzung durch unabhängige Forschende und gemeinnützige Organisationen kostenlos zur Verfügung; jede andere Nutzung (zum Beispiel durch oder für ein Unternehmen) erfordert eine kommerzielle Lizenz von UCSC. LiftOverZ funktioniert auch mit eigenen Chain-Dateien.",
+  "about_ucsc_eula": "Lizenzvereinbarung von UCSC (EULA) ↗",
+  "about_documents": "Lizenztexte:",
+  "about_no_documents": "Die Lizenztexte wurden nicht gefunden. Sie stehen unter https://github.com/zajakin/LiftOverZ/tree/main/licenses",
+  "btn_close": "Schließen"
 }

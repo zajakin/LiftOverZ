@@ -70,5 +70,15 @@
   "preset_hs1_to_hg19": "Cilvēks: T2T-CHM13v2.0 (hs1) → hg19 (GRCh37)",
   "preset_mm10_to_mm39": "Pele: mm10 (GRCm38) → mm39 (GRCm39)",
   "preset_mm39_to_mm10": "Pele: mm39 (GRCm39) → mm10 (GRCm38)",
-  "preset_mm9_to_mm10": "Pele: mm9 (NCBI37) → mm10 (GRCm38)"
+  "preset_mm9_to_mm10": "Pele: mm9 (NCBI37) → mm10 (GRCm38)",
+  "btn_about": "ℹ Par programmu",
+  "about_title": "Par LiftOverZ",
+  "about_description": "Pārnes VCF, gVCF, BED, GFF/GTF, Wiggle un MAF failu genomiskās koordinātas starp genoma versijām.",
+  "about_license": "Brīva programmatūra ar MIT licenci",
+  "about_ucsc_title": " Iebūvētie Chain faili (UCSC) ",
+  "about_ucsc_note": "Iebūvētie Chain faili pieder Kalifornijas Universitātei un tiek izplatīti bez izmaiņām. UCSC ļauj tos bez maksas izmantot tikai nekomerciāliem mērķiem neatkarīgiem pētniekiem un bezpeļņas organizācijām; jebkurai citai izmantošanai (piemēram, uzņēmumā vai uzņēmuma uzdevumā) nepieciešama UCSC komerciālā licence. LiftOverZ darbojas arī ar jūsu pašu Chain failiem.",
+  "about_ucsc_eula": "UCSC licences līgums (EULA) ↗",
+  "about_documents": "Licenču teksti:",
+  "about_no_documents": "Licenču teksti nav atrasti. Tie ir pieejami https://github.com/zajakin/LiftOverZ/tree/main/licenses",
+  "btn_close": "Aizvērt"
 }

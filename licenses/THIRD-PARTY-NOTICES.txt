@@ -1,0 +1,341 @@
+LiftOverZ - third-party components and data
+===========================================
+
+LiftOverZ itself is distributed under the MIT License (file LICENSE). The ready-made
+programs - the single-file programs, the installation packages and LiftOverZ.app - also
+contain the data and the components listed below. They are NOT covered by the MIT
+License of LiftOverZ: each of them is used under its own terms, given here or in the
+files named, which are distributed together with the programs.
+
+In the program, the "About" button (upper right corner of the window) shows these texts;
+on the command line, "LiftOverZ --licenses" prints them (on Windows: LiftOverZ-cli).
+
+   1. UCSC chain files (built-in data)
+   2. Human mitochondrial reference sequences (NCBI)
+   3. MITOMAP (method)
+   4. Python
+   5. Tcl/Tk
+   6. pyliftover
+   7. pyfaidx
+   8. packaging
+   9. tkinterdnd2 and TkDND
+  10. PyInstaller
+  11. Other libraries contained in Python
+  12. Microsoft Visual C++ runtime (Windows)
+  13. System libraries in the Linux programs
+
+
+1. UCSC chain files (built-in data)
+-----------------------------------
+The built-in chain files (folder chains/: hg19ToHg38, hg19ToHs1, hg38ToHg19, hg38ToHs1,
+hs1ToHg19, hs1ToHg38, mm9ToMm10, mm10ToMm39 and mm39ToMm10, *.over.chain.gz) are UCSC
+Chain Files from the download server of the UCSC Genome Browser
+(https://hgdownload.soe.ucsc.edu/goldenPath/), included unmodified.
+
+  Copyright (c) 2000 The Regents of the University of California - All Rights Reserved.
+
+UCSC makes them available free of charge for non-commercial use by Independent
+Researchers and Nonprofit Organizations; any other use requires a commercial license
+from UCSC (genome-browser-store-group@ucsc.edu). Downloading or using them indicates
+acceptance of the UCSC End User License Agreement (EULA). The terms are in
+chains/README.txt, in the README.txt files of the UCSC download directories
+(chains/README.UCSC.<assembly>.txt) and in the EULA itself (chains/UCSC-EULA.pdf,
+https://genome.ucsc.edu/license/EULA.pdf); these files are distributed in the same
+folder as the chain files. LiftOverZ works with chain files of your own as well.
+
+
+2. Human mitochondrial reference sequences (chains/chrM_references.fa.gz)
+------------------------------------------------------------------------
+NC_012920.1 (revised Cambridge Reference Sequence, rCRS), NC_001807.4 (Yoruba) and
+CP068254.1 (CHM13) from the NCBI Nucleotide database
+(https://www.ncbi.nlm.nih.gov/nuccore/). NCBI places no restrictions on the use or
+distribution of these data (https://www.ncbi.nlm.nih.gov/home/about/policies/).
+
+
+3. MITOMAP (method)
+-------------------
+The correspondence between the positions of the Yoruba sequence (UCSC hg19 chrM) and
+of rCRS follows the "Yoruban to rCRS Conversion" table of MITOMAP, A Human
+Mitochondrial Genome Database (https://www.mitomap.org). No MITOMAP files are included.
+
+
+4. Python
+---------
+The programs contain the Python interpreter and the parts of its standard library that
+LiftOverZ uses (Python 3.11 in the release builds).
+
+  Copyright (c) 2001-2023 Python Software Foundation; All Rights Reserved.
+
+License: PSF License Agreement, see Python-3.11-LICENSE.txt. The same file lists the
+third-party code that is part of Python itself (Mersenne Twister, SipHash, dtoa, expat,
+libffi, zlib, libmpdec, OpenSSL and others) with its licenses.
+
+
+5. Tcl/Tk
+---------
+The window of LiftOverZ is drawn with Tk (through the tkinter module of Python); the
+programs contain the Tcl/Tk 8.6 libraries and their script libraries.
+
+  Copyright (c) the Regents of the University of California, Sun Microsystems, Inc.,
+  Scriptics Corporation, ActiveState Corporation, Apple Inc. and other parties.
+
+License: the Tcl/Tk license, included verbatim in Tcl-Tk-LICENSE.txt.
+
+
+6. pyliftover
+-------------
+Reads the chain files and converts the coordinates.
+https://github.com/konstantint/pyliftover
+
+Copyright (c) 2013, Konstantin Tretyakov
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this
+software and associated documentation files (the "Software"), to deal in the Software
+without restriction, including without limitation the rights to use, copy, modify,
+merge, publish, distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice shall be included in all copies
+or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF
+CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR
+THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+
+7. pyfaidx
+----------
+Reads the target FASTA file.
+https://github.com/mdshw5/pyfaidx
+
+Copyright 2015, The Johns Hopkins University All rights reserved.
+
+Redistribution and use, in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice,
+this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+this list of conditions and the following disclaimer in the documentation
+and/or other materials provided with the distribution.
+
+3. Neither the name of The Johns Hopkins University, or the name of any
+affiliate of the Johns Hopkins University, including but not limited to The
+Johns Hopkins Health System Corporation, or any of its hospitals or
+affiliates, or the names of any of their respective faculty, employees, or
+students may be used to endorse or promote products derived from this
+software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE JOHNS HOPKINS UNIVERSITY NOR ANY OF
+ITS AFFILIATES, FACULTY, EMPLOYEES OR STUDENTS BE LIABLE FOR ANY DIRECT,
+INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND
+ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
+THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+
+8. packaging
+------------
+A dependency of pyfaidx. https://github.com/pypa/packaging
+Dual-licensed under the Apache License 2.0 or the BSD 2-Clause License; used here under
+the BSD 2-Clause License:
+
+Copyright (c) Donald Stufft and individual contributors.
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+    1. Redistributions of source code must retain the above copyright notice,
+       this list of conditions and the following disclaimer.
+
+    2. Redistributions in binary form must reproduce the above copyright
+       notice, this list of conditions and the following disclaimer in the
+       documentation and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+
+9. tkinterdnd2 and TkDND
+------------------------
+Drag and drop of files into the window: tkinterdnd2
+(https://github.com/Eliav2/tkinterdnd2) with the TkDND library for Tk
+(https://github.com/petasis/tkdnd), whose builds for all platforms are included.
+
+tkinterdnd2:
+
+MIT License
+
+Copyright (c) 2020 Philippe Gagné
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+TkDND:
+
+This software is copyrighted by:
+George Petasis, National Centre for Scientific Research "Demokritos",
+Aghia Paraskevi, Athens, Greece.
+e-mail: petasis@iit.demokritos.gr
+
+The following terms apply to all files associated
+with the software unless explicitly disclaimed in individual files.
+
+The authors hereby grant permission to use, copy, modify, distribute,
+and license this software and its documentation for any purpose, provided
+that existing copyright notices are retained in all copies and that this
+notice is included verbatim in any distributions. No written agreement,
+license, or royalty fee is required for any of the authorized uses.
+Modifications to this software may be copyrighted by their authors
+and need not follow the licensing terms described here, provided that
+the new terms are clearly indicated on the first page of each file where
+they apply.
+
+IN NO EVENT SHALL THE AUTHORS OR DISTRIBUTORS BE LIABLE TO ANY PARTY
+FOR DIRECT, INDIRECT, SPECIAL, INCIDENTAL, OR CONSEQUENTIAL DAMAGES
+ARISING OUT OF THE USE OF THIS SOFTWARE, ITS DOCUMENTATION, OR ANY
+DERIVATIVES THEREOF, EVEN IF THE AUTHORS HAVE BEEN ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+
+THE AUTHORS AND DISTRIBUTORS SPECIFICALLY DISCLAIM ANY WARRANTIES,
+INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, AND NON-INFRINGEMENT.  THIS SOFTWARE
+IS PROVIDED ON AN "AS IS" BASIS, AND THE AUTHORS AND DISTRIBUTORS HAVE
+NO OBLIGATION TO PROVIDE MAINTENANCE, SUPPORT, UPDATES, ENHANCEMENTS, OR
+MODIFICATIONS.
+
+
+10. PyInstaller
+---------------
+The programs are built with PyInstaller (https://pyinstaller.org) and contain its
+bootloader and run-time modules.
+
+  Copyright (c) 2010-2023, PyInstaller Development Team
+  Copyright (c) 2005-2009, Giovanni Bajo
+  Based on previous work under copyright (c) 2002 McMillan Enterprises, Inc.
+
+The bootloader is licensed under the GNU General Public License version 2 or later with
+the following exception:
+
+  In addition to the permissions in the GNU General Public License, the
+  authors give you unlimited permission to link or embed compiled bootloader
+  and related files into combinations with other programs, and to distribute
+  those combinations without any restriction coming from the use of those
+  files. (The General Public License restrictions do apply in other respects;
+  for example, they cover modification of the files, and distribution when
+  not linked into a combined executable.)
+
+The run-time hooks and the additional run-time modules of PyInstaller are licensed
+under the Apache License, Version 2.0 (Apache-2.0.txt).
+
+
+11. Other libraries contained in Python
+---------------------------------------
+Depending on the platform, Python brings these libraries into the programs, unmodified
+(their license texts are in Python-3.11-LICENSE.txt unless stated otherwise):
+
+- OpenSSL 3 (libssl, libcrypto), https://www.openssl.org
+  Copyright (c) 1998-2024 The OpenSSL Project Authors;
+  Copyright (c) 1995-1998 Eric A. Young, Tim J. Hudson.
+  Apache License, Version 2.0 (Apache-2.0.txt).
+- libffi, https://sourceware.org/libffi/ - MIT License.
+- expat, https://libexpat.github.io - MIT License.
+- zlib, https://zlib.net - (C) 1995-2024 Jean-loup Gailly and Mark Adler, zlib License.
+- libmpdec, https://www.bytereef.org/mpdecimal/ - BSD 2-Clause License.
+- XZ Utils / liblzma, https://tukaani.org/xz/ - public domain (up to version 5.4) or
+  BSD Zero Clause License (version 5.6 and later); no conditions.
+- bzip2 / libbzip2, https://sourceware.org/bzip2/, under the following license:
+
+  This program, "bzip2", the associated library "libbzip2", and all
+  documentation, are copyright (C) 1996-2019 Julian R Seward.  All
+  rights reserved.
+
+  Redistribution and use in source and binary forms, with or without
+  modification, are permitted provided that the following conditions
+  are met:
+
+  1. Redistributions of source code must retain the above copyright
+     notice, this list of conditions and the following disclaimer.
+
+  2. The origin of this software must not be misrepresented; you must
+     not claim that you wrote the original software.  If you use this
+     software in a product, an acknowledgment in the product
+     documentation would be appreciated but is not required.
+
+  3. Altered source versions must be plainly marked as such, and must
+     not be misrepresented as being the original software.
+
+  4. The name of the author may not be used to endorse or promote
+     products derived from this software without specific prior written
+     permission.
+
+  THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS
+  OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+  WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+  ARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY
+  DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+  DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE
+  GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+  INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+  WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+  NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+  SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+The programs do not contain GNU Readline: the build leaves it out.
+
+
+12. Microsoft Visual C++ runtime (Windows)
+------------------------------------------
+vcruntime140.dll and vcruntime140_1.dll, part of the Windows build of Python, belong to
+Microsoft Corporation. They are redistributed unchanged under the terms of the
+Microsoft Visual Studio license for redistributable code and are not covered by the
+MIT License of LiftOverZ.
+
+
+13. System libraries in the Linux programs
+------------------------------------------
+The Linux programs (LiftOverZ-linux and the .deb package) also contain, unmodified,
+shared libraries of the build system (Ubuntu): the X11 client libraries, fontconfig,
+FreeType, libpng and Brotli used by Tk, and the system copies of Tcl/Tk, OpenSSL,
+libffi, expat, zlib, bzip2 and liblzma. Their licenses are permissive (MIT/X11-style
+licenses, the FreeType License, the libpng License, the zlib License and others). The
+list of these libraries and the Debian copyright files of the packages they come from,
+with the complete notices, are in the linux/ folder next to this file (in the program:
+About).
+
+Portions of this software are copyright (C) 2023 The FreeType Project
+(https://freetype.org). All rights reserved.

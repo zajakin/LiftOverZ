@@ -70,5 +70,15 @@
   "preset_hs1_to_hg19": "Человек: T2T-CHM13v2.0 (hs1) → hg19 (GRCh37)",
   "preset_mm10_to_mm39": "Мышь: mm10 (GRCm38) → mm39 (GRCm39)",
   "preset_mm39_to_mm10": "Мышь: mm39 (GRCm39) → mm10 (GRCm38)",
-  "preset_mm9_to_mm10": "Мышь: mm9 (NCBI37) → mm10 (GRCm38)"
+  "preset_mm9_to_mm10": "Мышь: mm9 (NCBI37) → mm10 (GRCm38)",
+  "btn_about": "ℹ О программе",
+  "about_title": "О программе LiftOverZ",
+  "about_description": "Переносит геномные координаты файлов VCF, gVCF, BED, GFF/GTF, Wiggle и MAF между сборками генома.",
+  "about_license": "Свободная программа, лицензия MIT",
+  "about_ucsc_title": " Встроенные chain-файлы (UCSC) ",
+  "about_ucsc_note": "Встроенные chain-файлы принадлежат Калифорнийскому университету и распространяются без изменений. UCSC разрешает бесплатно использовать их только в некоммерческих целях независимым исследователям и некоммерческим организациям; для любого другого использования (например, компанией или по её заказу) нужна коммерческая лицензия UCSC. LiftOverZ работает и с вашими собственными chain-файлами.",
+  "about_ucsc_eula": "Лицензионное соглашение UCSC (EULA) ↗",
+  "about_documents": "Тексты лицензий:",
+  "about_no_documents": "Тексты лицензий не найдены. Они есть на https://github.com/zajakin/LiftOverZ/tree/main/licenses",
+  "btn_close": "Закрыть"
 }

@@ -121,31 +121,6 @@ class RegressionTests(unittest.TestCase):
             self.assertNotIn("##contig=<ID=chr1,length=100>", text)
             self.assertIn("##contig=<ID=chr1>", text)
 
-    def test_chain_patch_uses_exact_source_contig_name_not_mito_alias_group(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            chain_path = Path(tmp) / "test.chain.gz"
-            text = (
-                # Source chrM chain to a nuclear contig (NUMT): this is replaced.
-                "chain 100 chrM 16569 + 0 10 chr1 248956422 + 10 20 1\n"
-                "10\n\n"
-                # chrMT is a separate named source contig, even with a similar size.
-                "chain 100 chrMT 16569 + 0 10 chrMT 16569 + 0 10 2\n"
-                "10\n\n"
-                "chain 100 chr1 248956422 + 0 10 chr1 248956422 + 0 10 3\n"
-                "10\n\n"
-            )
-            with gzip.open(chain_path, "wt", encoding="utf-8") as fh:
-                fh.write(text)
-            removed = patcher.patch_chain_file(str(chain_path), patcher.PATCHES["hg38ToHg19.over.chain.gz"])
-            self.assertEqual(removed, 1)
-            with gzip.open(chain_path, "rt", encoding="utf-8") as fh:
-                result = fh.read()
-            self.assertNotIn("chain 100 chrM 16569 + 0 10 chr1", result)
-            self.assertIn("chain 100 chrMT 16569 + 0 10 chrMT", result)
-            self.assertIn("chain 100 chr1 248956422", result)
-            self.assertIn("chain 100000000 chrM 16569", result)
-            patcher._verify_gzip(str(chain_path))
-
     def test_chrmt_source_does_not_fall_back_to_legacy_chrm(self):
         class Chain:
             source_name = "chrM"
@@ -200,38 +175,6 @@ class RegressionTests(unittest.TestCase):
             self.assertTrue(data[0].startswith("MT\t10\t"), data)
 
 
-    def test_hg19_chrmt_gets_explicit_rcrs_identity_mapping(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            chain_path = Path(tmp) / "hg19ToHg38.over.chain.gz"
-            text = (
-                # Legacy hg19 chrM is patched separately (length 16,571).
-                "chain 100 chrM 16571 + 0 10 chr1 248956422 + 10 20 10\n"
-                "10\n\n"
-                # Existing chrMT NUMT/fragmented alignment is replaced by the
-                # explicit, known rCRS-to-rCRS identity block.
-                "chain 100 chrMT 16569 + 0 10 chr2 242193529 + 10 20 11\n"
-                "10\n\n"
-                "chain 100 chr1 248956422 + 0 10 chr1 248956422 + 0 10 12\n"
-                "10\n\n"
-            )
-            with gzip.open(chain_path, "wt", encoding="utf-8") as fh:
-                fh.write(text)
-            removed_legacy = patcher.patch_chain_file(
-                str(chain_path), patcher.PATCHES["hg19ToHg38.over.chain.gz"]
-            )
-            self.assertEqual(removed_legacy, 1)
-            identity_block = patcher.EXTRA_PATCHES["hg19ToHg38.over.chain.gz"][0]
-            removed_chrmt = patcher.patch_chain_file(
-                str(chain_path), identity_block, require_match=False
-            )
-            self.assertEqual(removed_chrmt, 1)
-            with gzip.open(chain_path, "rt", encoding="utf-8") as fh:
-                result = fh.read()
-            self.assertIn("chain 100000000 chrM 16571", result)
-            self.assertIn("chain 100000001 chrMT 16569 + 0 16569 chrM 16569", result)
-            self.assertNotIn("chain 100 chrMT 16569 + 0 10 chr2", result)
-            patcher._verify_gzip(str(chain_path))
-
     def test_unprefixed_mt_alias_prefers_chrmt_when_both_source_contigs_exist(self):
         class LegacyChain:
             source_name = "chrM"
@@ -270,11 +213,27 @@ class RegressionTests(unittest.TestCase):
         self.assertIsNone(app.lookup_length({"chrMT": 16569}, "chrM"))
         self.assertEqual(app.lookup_length({"chrM": 16571, "chrMT": 16569}, "chrMT"), 16569)
 
-    def test_synthetic_human_chain_patch_does_not_force_hs1_identity(self):
-        self.assertNotIn("hg38ToHs1.over.chain.gz", patcher.PATCHES)
-        self.assertNotIn("hs1ToHg38.over.chain.gz", patcher.PATCHES)
-        self.assertNotIn("hg19ToHs1.over.chain.gz", patcher.PATCHES)
-        self.assertNotIn("hs1ToHg19.over.chain.gz", patcher.PATCHES)
+
+
+class BundledUcscDataTests(unittest.TestCase):
+    """Chain-файлы UCSC распространяются без изменений, вместе с README каталогов UCSC и копией EULA."""
+
+    CHAINS = ROOT / "chains"
+
+    def test_chain_files_are_not_patched(self):
+        self.assertFalse(hasattr(patcher, "PATCHES"))
+        self.assertFalse(hasattr(patcher, "patch_chain_file"))
+
+    def test_readmes_eula_and_notice_are_next_to_the_chain_files(self):
+        for name in list(patcher.README_URLS) + [patcher.EULA_FILE, "README.txt"]:
+            self.assertTrue((self.CHAINS / name).is_file(), name)
+        for name in patcher.README_URLS:
+            self.assertIn("UCSC Chain Files", (self.CHAINS / name).read_text(encoding="utf-8"))
+        readme = (self.CHAINS / "README.txt").read_text(encoding="utf-8")
+        self.assertIn("Copyright (c) 2000 The Regents of the University of California - All Rights Reserved", readme)
+        for name in patcher.CHAIN_URLS:     # каждый встроенный файл назван в README.txt
+            self.assertIn(name.replace(".over.chain.gz", ""), readme)
+        self.assertEqual(sorted(p.name for p in self.CHAINS.glob("*.over.chain.gz")), sorted(patcher.CHAIN_URLS))
 
 
 class BomAndVersionTests(unittest.TestCase):
@@ -312,23 +271,8 @@ class BomAndVersionTests(unittest.TestCase):
         self.assertRegex(app.__version__, r"^\d+\.\d+\.\d+$")
 
 
-def _chain_block_map(block):
-    """0-based карта source -> target по тексту одной chain-цепочки (без pyliftover)."""
-    lines = [l.split() for l in block.strip().splitlines()]
-    t, q = int(lines[0][5]), int(lines[0][10])
-    mapping = {}
-    for cols in lines[1:]:
-        size = int(cols[0])
-        for i in range(size):
-            mapping[t + i] = q + i
-        if len(cols) == 3:
-            t += size + int(cols[1])
-            q += size + int(cols[2])
-    return mapping
-
-
-class HumanChrMPatchTests(unittest.TestCase):
-    """Патч chrM и встроенные выравнивания сверяются с таблицей MITOMAP «Yoruban to rCRS Conversion»."""
+class HumanChrMAlignmentTests(unittest.TestCase):
+    """Встроенное соответствие Yoruba <-> rCRS сверяется с таблицей MITOMAP «Yoruban to rCRS Conversion»."""
 
     # 1-based позиции rCRS (hg38 chrM) -> Yoruba (hg19 chrM) по таблице MITOMAP, метод 2
     KNOWN = {1: 1, 73: 73, 309: 309, 310: 311, 315: 316, 316: 318, 750: 752, 1438: 1440,
@@ -337,28 +281,21 @@ class HumanChrMPatchTests(unittest.TestCase):
     # примеры, приведённые на странице MITOMAP (Yoruba -> rCRS)
     MITOMAP_EXAMPLES = {100: 100, 3100: 3098, 3111: 3110, 16225: 16223}
 
-    def test_hg38_to_hg19_chrm_offsets_follow_mitomap(self):
-        m = _chain_block_map(patcher.PATCHES["hg38ToHg19.over.chain.gz"])
+    def test_rcrs_to_yoruba_offsets_follow_mitomap(self):
+        m = app._mito_position_map("rCRS", "Yoruba")
         for p38, p19 in self.KNOWN.items():
-            self.assertEqual(m.get(p38 - 1, -1) + 1, p19, f"hg38 chrM:{p38}")
-        self.assertNotIn(3107 - 1, m)  # 3107N в rCRS — заглушка, в hg19 её нет
+            self.assertEqual(m[p38 - 1] + 1, p19, f"rCRS {p38}")
+        self.assertEqual(m[3107 - 1], -1)    # 3107N в rCRS — заглушка, в Yoruba её нет
 
-    def test_hg19_to_hg38_chrm_is_exact_inverse(self):
-        fwd = _chain_block_map(patcher.PATCHES["hg38ToHg19.over.chain.gz"])
-        rev = _chain_block_map(patcher.PATCHES["hg19ToHg38.over.chain.gz"])
-        self.assertEqual(rev, {q: t for t, q in fwd.items()})
+    def test_yoruba_to_rcrs_is_the_exact_inverse(self):
+        fwd = app._mito_position_map("rCRS", "Yoruba")
+        rev = app._mito_position_map("Yoruba", "rCRS")
+        self.assertEqual({y: r for y, r in enumerate(rev) if r >= 0},
+                         {y: r for r, y in enumerate(fwd) if y >= 0})
         for p19, p38 in self.MITOMAP_EXAMPLES.items():
-            self.assertEqual(rev[p19 - 1] + 1, p38, f"hg19 chrM:{p19}")
+            self.assertEqual(rev[p19 - 1] + 1, p38, f"Yoruba {p19}")
         for insertion in (310, 317, 16195):   # 309.1C, 315.1C, 16193.1C
-            self.assertNotIn(insertion - 1, rev)
-
-    def test_chain_patch_and_builtin_alignment_agree(self):
-        yoruba = app._mito_position_map("rCRS", "Yoruba")
-        self.assertEqual(_chain_block_map(patcher.PATCHES["hg38ToHg19.over.chain.gz"]),
-                         {r: y for r, y in enumerate(yoruba) if y >= 0})
-        rcrs = app._mito_position_map("Yoruba", "rCRS")
-        self.assertEqual(_chain_block_map(patcher.PATCHES["hg19ToHg38.over.chain.gz"]),
-                         {y: r for y, r in enumerate(rcrs) if r >= 0})
+            self.assertEqual(rev[insertion - 1], -1)
 
 
 class MitoReferenceTests(unittest.TestCase):
@@ -791,6 +728,87 @@ class IconAssetTests(unittest.TestCase):
             self.assertTrue(names, script)
             for name in names:
                 self.assertTrue((self.ASSETS / name).is_file(), f"{script}: assets/{name}")
+
+
+class LicenseTests(unittest.TestCase):
+    """Тексты лицензий встроены в программу (окно «О программе», --licenses) и в установочные пакеты."""
+
+    LICENSES = ROOT / "licenses"
+
+    def test_documents_are_found_in_order(self):
+        docs = app.license_documents()
+        labels = [label for label, _ in docs]
+        self.assertEqual(labels[:2], ["LICENSE", "licenses/THIRD-PARTY-NOTICES.txt"])
+        for needed in ("licenses/Tcl-Tk-LICENSE.txt", "licenses/Apache-2.0.txt", "chains/README.txt"):
+            self.assertIn(needed, labels)
+        self.assertTrue(any(l.startswith("licenses/Python-") for l in labels))
+        self.assertLess(labels.index("chains/README.txt"), labels.index("chains/README.UCSC.hg38.txt"))
+        for _label, path in docs:
+            self.assertTrue(app.read_license_document(path).strip(), path)
+
+    def test_print_licenses_contains_all_required_notices(self):
+        import io
+        out = io.StringIO()
+        app.print_licenses(out)
+        text = out.getvalue()
+        for needed in ("Copyright (c) 2026 Pawel Zayakin",                    # LiftOverZ (MIT)
+                       "UCSC Chain Files", "Nonprofit Organizations",         # условия UCSC
+                       "The Regents of the University of California - All Rights Reserved",
+                       "PYTHON SOFTWARE FOUNDATION LICENSE", "Mersenne Twister",
+                       "Konstantin Tretyakov", "The Johns Hopkins University", "Donald Stufft",
+                       "Philippe Gagné", "George Petasis",
+                       "unlimited permission to link or embed compiled bootloader",   # PyInstaller
+                       "Apache License", "Scriptics Corporation", "FreeType Project",
+                       "UCSC End User License Agreement: chains/UCSC-EULA.pdf (included)"):
+            self.assertIn(needed, text)
+
+    def test_print_licenses_without_console_does_nothing(self):
+        saved = sys.stdout
+        sys.stdout = None            # так выглядит программа Windows без консоли (--noconsole)
+        try:
+            app.print_licenses()
+        finally:
+            sys.stdout = saved
+
+    def test_python_license_matches_the_notices(self):
+        files = sorted(p.name for p in self.LICENSES.glob("Python-*-LICENSE.txt"))
+        self.assertEqual(len(files), 1, files)
+        notices = (self.LICENSES / "THIRD-PARTY-NOTICES.txt").read_text(encoding="utf-8")
+        self.assertIn(files[0], notices)
+        version = files[0][len("Python-"):-len("-LICENSE.txt")]
+        workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
+        self.assertIn(f"python-version: '{version}'", workflow)
+        text = (self.LICENSES / files[0]).read_text(encoding="utf-8")
+        self.assertIn("PYTHON SOFTWARE FOUNDATION LICENSE VERSION 2", text)
+        self.assertIn("Licenses and Acknowledgements for Incorporated Software", text)
+
+    def test_readline_and_build_tools_are_left_out_of_every_build(self):
+        workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
+        for module in ("readline", "setuptools", "wheel"):
+            self.assertIn(f"--exclude-module {module}", workflow)
+        builds = [line for line in workflow.splitlines() if "pyinstaller --" in line]
+        self.assertGreaterEqual(len(builds), 3)
+        for line in builds:
+            self.assertIn("$PYI_OPTS", line)
+        for data in ("LICENSE${{ matrix.data_sep }}.", "licenses${{ matrix.data_sep }}licenses",
+                     "chains${{ matrix.data_sep }}chains"):
+            self.assertIn(data, workflow)
+
+    def test_installer_license_page_is_ascii(self):
+        (ROOT / "packaging" / "installer-license.txt").read_bytes().decode("ascii")
+
+    def test_locales_have_the_same_keys_and_placeholders(self):
+        import json
+        import re
+        en = json.loads((ROOT / "locales" / "en.json").read_text(encoding="utf-8-sig"))
+        for key in ("btn_about", "about_title", "about_ucsc_note", "about_documents", "btn_close"):
+            self.assertIn(key, en)
+        fields = lambda s: sorted(re.findall(r"\{(\w+)\}", s))
+        for path in sorted((ROOT / "locales").glob("*.json")):
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+            self.assertEqual(set(data), set(en), path.name)
+            for key, value in en.items():
+                self.assertEqual(fields(data[key]), fields(value), f"{path.name}: {key}")
 
 
 if __name__ == "__main__":

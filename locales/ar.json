@@ -70,5 +70,15 @@
   "preset_hs1_to_hg19": "الإنسان: T2T-CHM13v2.0 (hs1) → hg19 (GRCh37)",
   "preset_mm10_to_mm39": "الفأر: mm10 (GRCm38) → mm39 (GRCm39)",
   "preset_mm39_to_mm10": "الفأر: mm39 (GRCm39) → mm10 (GRCm38)",
-  "preset_mm9_to_mm10": "الفأر: mm9 (NCBI37) → mm10 (GRCm38)"
+  "preset_mm9_to_mm10": "الفأر: mm9 (NCBI37) → mm10 (GRCm38)",
+  "btn_about": "ℹ حول البرنامج",
+  "about_title": "حول LiftOverZ",
+  "about_description": "يحوّل الإحداثيات الجينومية لملفات VCF وgVCF وBED وGFF/GTF وWiggle وMAF بين تجميعات الجينوم.",
+  "about_license": "برنامج حر بموجب رخصة MIT",
+  "about_ucsc_title": " ملفات chain المضمّنة (UCSC) ",
+  "about_ucsc_note": "ملفات chain المضمّنة مملوكة لجامعة كاليفورنيا وتُوزَّع دون تعديل. تتيحها UCSC مجانًا للاستخدام غير التجاري فقط من قِبل الباحثين المستقلين والمنظمات غير الربحية؛ ويتطلب أي استخدام آخر (مثل الاستخدام من قِبل شركة أو لصالحها) ترخيصًا تجاريًا من UCSC. يعمل LiftOverZ أيضًا مع ملفات chain الخاصة بك.",
+  "about_ucsc_eula": "اتفاقية ترخيص UCSC (EULA) ↗",
+  "about_documents": "نصوص التراخيص:",
+  "about_no_documents": "لم يتم العثور على نصوص التراخيص. وهي متاحة على https://github.com/zajakin/LiftOverZ/tree/main/licenses",
+  "btn_close": "إغلاق"
 }

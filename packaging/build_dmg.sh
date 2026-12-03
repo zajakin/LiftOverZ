@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Собирает установочный образ macOS (.dmg) из бандла PyInstaller LiftOverZ.app.
 #   packaging/build_dmg.sh <путь к LiftOverZ.app> <версия> <выходной .dmg>
-# В образе — LiftOverZ.app и ярлык на «Программы» (установка перетаскиванием) и LICENSE.txt.
+# В образе — LiftOverZ.app, ярлык на «Программы» (установка перетаскиванием), LICENSE.txt и
+# THIRD-PARTY-NOTICES.txt; все тексты лицензий есть и внутри программы (кнопка «О программе», --licenses).
 set -euo pipefail
 
 if [ "$#" -ne 3 ]; then
@@ -32,6 +33,7 @@ trap 'rm -rf "$STAGE"' EXIT
 cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
 cp "$ROOT/LICENSE" "$STAGE/LICENSE.txt"
+cp "$ROOT/licenses/THIRD-PARTY-NOTICES.txt" "$STAGE/THIRD-PARTY-NOTICES.txt"
 
 rm -f "$OUT"
 hdiutil create -volname "LiftOverZ $VER" -srcfolder "$STAGE" -ov -format UDZO "$OUT"
