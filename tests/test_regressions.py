@@ -56,11 +56,12 @@ class RegressionTests(unittest.TestCase):
     def test_unmapped_sidecar_cannot_overwrite_input(self):
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp) / "result.vcf"
-            input_path = Path(str(output) + ".unmapped")
-            input_path.write_text("important input\n", encoding="utf-8")
-            err = app.check_paths(str(input_path), str(output), cmd_type="vcf", save_unmapped=True)
-            self.assertEqual(err, "err_output_conflict")
-            self.assertEqual(input_path.read_text(encoding="utf-8"), "important input\n")
+            for kind in ("unmapped", "rejected"):
+                input_path = Path(tmp) / f"result.{kind}.vcf"
+                input_path.write_text("important input\n", encoding="utf-8")
+                err = app.check_paths(str(input_path), str(output), cmd_type="vcf", save_unmapped=True)
+                self.assertEqual(err, "err_output_conflict", kind)
+                self.assertEqual(input_path.read_text(encoding="utf-8"), "important input\n")
 
     def test_output_cannot_overwrite_chain_or_map(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -90,7 +91,9 @@ class RegressionTests(unittest.TestCase):
             stats = engine.run("wig", str(source), str(output))
             self.assertEqual(stats["mapped"], 0)
             self.assertEqual(stats["unmapped"], 1)
-            self.assertTrue(Path(str(output) + ".unmapped").exists())
+            # .unmapped.wig — настоящий WIG: объявление variableStep и точка в исходных координатах
+            unmapped = (Path(tmp) / "output.unmapped.wig").read_text(encoding="utf-8").splitlines()
+            self.assertEqual(unmapped, ["variableStep chrom=chrM span=5", "1\t2.5"])
             self.assertNotIn("2.5", output.read_text(encoding="utf-8"))
 
     def test_stale_assembly_metadata_is_removed_from_vcf(self):
@@ -536,6 +539,148 @@ class MiscFixTests(unittest.TestCase):
             lines = out.read_text(encoding="utf-8").splitlines()
             self.assertLess(lines.index("1\t1.0"), lines.index("# middle"))
             self.assertLess(lines.index("# middle"), lines.index("5\t2.0"))
+
+
+VCF_SAMPLE_HEAD = "##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS1\n"
+
+
+def _run_files(fmt, text, chain_name="", fasta=None, mapper=None, out_name=None, save_unmapped=True):
+    """Запускает перенос и возвращает (stats, {имя файла: текст} — результат и служебные файлы, журнал)."""
+    logs = []
+    with tempfile.TemporaryDirectory() as tmp:
+        src, out = Path(tmp) / f"in.{fmt}", Path(tmp) / (out_name or f"out.{fmt}")
+        src.write_text(text, encoding="utf-8")
+        engine = app.LiftOverEngine(
+            FakeLiftOver(mapper or (lambda chrom, pos: [(chrom, pos, "+")])), fasta, {}, True, save_unmapped,
+            logs.append, lambda key, **kw: key + " " + " ".join(f"{k}={v}" for k, v in sorted(kw.items())),
+            chain_file=str(Path(tmp) / chain_name) if chain_name else "",
+        )
+        stats = engine.run(fmt, str(src), str(out))
+        files = {}
+        for p in Path(tmp).iterdir():
+            if p != src:
+                data = p.read_bytes()
+                files[p.name] = (gzip.decompress(data) if data[:2] == b"\x1f\x8b" else data).decode("utf-8")
+    return stats, files, logs
+
+
+def _data(text):
+    return [l for l in text.splitlines() if l and not l.startswith("#")]
+
+
+class SidecarFileTests(unittest.TestCase):
+    """Служебные файлы — в формате входного файла, с его заголовком и тем же сжатием, что у результата."""
+
+    def test_names_keep_format_and_compression(self):
+        f = app.sidecar_path
+        self.assertEqual(f("/d/x.vcf.gz", "unmapped", "vcf"), "/d/x.unmapped.vcf.gz")
+        self.assertEqual(f("x.vcf", "rejected", "vcf"), "x.rejected.vcf")
+        self.assertEqual(f("x.g.vcf.bgz", "unmapped", "gvcf"), "x.unmapped.g.vcf.bgz")
+        self.assertEqual(f("x.BED", "unmapped", "bed"), "x.unmapped.BED")
+        self.assertEqual(f("x.gff3", "unmapped", "gff"), "x.unmapped.gff3")
+        self.assertEqual(f("result", "unmapped", "vcf"), "result.unmapped.vcf")
+        self.assertEqual(f("result.txt", "unmapped", "bed"), "result.txt.unmapped.bed")
+
+    def test_unmapped_vcf_is_a_vcf_with_the_input_header(self):
+        text = (VCF_SAMPLE_HEAD + "chr1\t5\t.\tA\tC\t.\t.\t.\tGT\t0/1\n"
+                + "chr2\t7\t.\tG\tT\t.\t.\t.\tGT\t1/1\n")
+        stats, files, _ = _run_files("vcf", text, out_name="out.vcf.gz",
+                                     mapper=lambda c, p: [(c, p, "+")] if c == "chr1" else None)
+        self.assertEqual(set(files), {"out.vcf.gz", "out.unmapped.vcf.gz"})
+        unmapped = files["out.unmapped.vcf.gz"]
+        self.assertTrue(unmapped.startswith("##fileformat=VCFv4.2\n"))
+        self.assertIn("#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS1\n", unmapped)
+        self.assertEqual(_data(unmapped), ["chr2\t7\t.\tG\tT\t.\t.\t.\tGT\t1/1"])
+
+    def test_unmapped_maf_keeps_the_column_header(self):
+        text = ("#version 2.4\nHugo_Symbol\tChromosome\tStart_Position\tEnd_Position\tReference_Allele\n"
+                "GENE\tchr2\t10\t10\tA\n")
+        _, files, _ = _run_files("maf", text, mapper=lambda c, p: None)
+        self.assertEqual(files["out.unmapped.maf"].splitlines(),
+                         ["#version 2.4", "Hugo_Symbol\tChromosome\tStart_Position\tEnd_Position\tReference_Allele",
+                          "GENE\tchr2\t10\t10\tA"])
+
+
+class MultiallelicSwapTests(unittest.TestCase):
+    """Новый референс совпал с одним из нескольких ALT: обмен с перенумерацией аллелей."""
+
+    def test_second_alt_becomes_the_new_reference(self):
+        fasta = {"chr1": "A" * 9 + "T" + "A" * 10}   # в позиции 10 новой сборки — T (это ALT №2)
+        text = VCF_SAMPLE_HEAD + "chr1\t10\t.\tG\tA,T\t.\t.\tAC=3,5;AN=10;AF=0.3,0.5\tGT:AD:PL\t0/2:5,1,4:10,20,30,40,50,60\n"
+        stats, files, _ = _run_files("vcf", text, fasta=fasta)
+        # REF T, ALT A,G: аллели 0 и 2 поменялись ролями; PL — по генотипам 00,01,11,02,12,22
+        self.assertEqual(_data(files["out.vcf"]),
+                         ["chr1\t10\t.\tT\tA,G\t.\t.\tAC=3,2;AN=10;AF=0.3,0.2;LIFTOVER_SWAPPED\tGT:AD:PL\t0/2:4,1,5:60,50,30,40,20,10"])
+        self.assertEqual((stats["swapped"], stats["rejected"]), (1, 0))
+
+    def test_third_base_is_rejected(self):
+        fasta = {"chr1": "A" * 9 + "C" + "A" * 10}   # C нет среди аллелей G, A, T
+        text = VCF_SAMPLE_HEAD + "chr1\t10\t.\tG\tA,T\t.\t.\t.\tGT\t1/2\n"
+        stats, files, _ = _run_files("vcf", text, fasta=fasta)
+        self.assertEqual(_data(files["out.vcf"]), [])
+        self.assertEqual(_data(files["out.rejected.vcf"]),
+                         ["chr1\t10\t.\tG\tA,T\t.\t.\tLIFTOVER_REJECT_REASON=MismatchedRefAllele\tGT\t1/2"])
+        self.assertEqual(stats["rejected"], 1)
+
+    def test_biallelic_swap_is_unchanged(self):
+        swap = app.swap_genotypes_and_format
+        self.assertEqual(swap("GT:PL:AD", "0/1:0,10,100:3,7"), "0/1:100,10,0:7,3")
+        self.assertEqual(swap("GT:PL", "1:50,0"), "0:0,50")          # гаплоидный генотип
+        self.assertEqual(swap("GT", "0|1"), "1|0")                   # фазированный: порядок сохраняется
+        self.assertEqual(app.swap_info_fields("AC=4;AN=10;AF=0.4"), "AC=6;AN=10;AF=0.6")
+
+
+class MitoRefCheckTests(unittest.TestCase):
+    """Без FASTA записи митохондрии проверяются по встроенной последовательности новой сборки."""
+
+    CHAIN = "hg19ToHg38.over.chain.gz"
+
+    @classmethod
+    def setUpClass(cls):
+        refs = app.load_mito_references()
+        cls.R, cls.Y = refs["rCRS"], refs["Yoruba"]
+
+    def test_alt_that_matches_rcrs_is_swapped(self):
+        self.assertEqual((self.Y[751], self.R[749]), ("G", "A"))    # Yoruba 752 G = rCRS 750 A
+        text = VCF_SAMPLE_HEAD + "chrM\t752\t.\tG\tA\t.\t.\tAC=1;AN=1\tGT:AD\t1:0,30\n"
+        stats, files, logs = _run_files("vcf", text, chain_name=self.CHAIN)
+        self.assertEqual(_data(files["out.vcf"]),
+                         ["chrM\t750\t.\tA\tG\t.\t.\tAC=0;AN=1;LIFTOVER_SWAPPED\tGT:AD\t0:30,0"])
+        self.assertIn("##INFO=<ID=LIFTOVER_SWAPPED,", files["out.vcf"])
+        self.assertEqual((stats["swapped"], stats["rejected"]), (1, 0))
+        self.assertNotIn("out.rejected.vcf", files)
+        self.assertTrue(any(m.startswith("log_mt_ref_swapped count=1") for m in logs), logs)
+
+    def test_record_that_cannot_be_fixed_goes_to_rejected(self):
+        text = VCF_SAMPLE_HEAD + "chrM\t752\t.\tG\tC\t.\t.\t.\tGT\t1\n"    # в rCRS там A: ни REF, ни ALT
+        stats, files, logs = _run_files("vcf", text, chain_name=self.CHAIN)
+        self.assertEqual(_data(files["out.vcf"]), [])
+        rejected = files["out.rejected.vcf"]
+        self.assertTrue(rejected.startswith("##fileformat=VCFv4.2\n"))
+        self.assertIn("##INFO=<ID=LIFTOVER_REJECT_REASON,", rejected)
+        self.assertEqual(_data(rejected),     # исходная запись в старых координатах, с причиной
+                         ["chrM\t752\t.\tG\tC\t.\t.\tLIFTOVER_REJECT_REASON=MismatchedRefAllele\tGT\t1"])
+        self.assertEqual((stats["mapped"], stats["rejected"]), (0, 1))
+        self.assertIn("log_mt_ref_rejected count=1 file=out.rejected.vcf", logs)
+
+    def test_insertion_positions_are_unmapped_not_rejected(self):
+        text = VCF_SAMPLE_HEAD + f"chrM\t310\t.\t{self.Y[309]}\tT\t.\t.\t.\tGT\t1\n"   # 309.1C: в rCRS её нет
+        stats, files, _ = _run_files("vcf", text, chain_name=self.CHAIN)
+        self.assertEqual((stats["unmapped"], stats["rejected"]), (1, 0))
+        self.assertEqual(len(_data(files["out.unmapped.vcf"])), 1)
+        self.assertNotIn("out.rejected.vcf", files)
+
+    def test_matching_and_nuclear_records_are_untouched(self):
+        ref = self.Y[3999]
+        self.assertEqual(self.R[3998], ref)                 # Yoruba 4000 = rCRS 3999, буквы совпадают
+        alt = "A" if ref != "A" else "G"
+        text = (VCF_SAMPLE_HEAD + f"chrM\t4000\t.\t{ref}\t{alt}\t.\t.\t.\tGT\t1\n"
+                + "chr1\t100\t.\tN\tA\t.\t.\t.\tGT\t1\n")   # ядерные записи без FASTA не проверяются
+        stats, files, logs = _run_files("vcf", text, chain_name=self.CHAIN)
+        self.assertEqual(sorted(_data(files["out.vcf"])),
+                         sorted([f"chrM\t3999\t.\t{ref}\t{alt}\t.\t.\t.\tGT\t1", "chr1\t100\t.\tN\tA\t.\t.\t.\tGT\t1"]))
+        self.assertEqual((stats["swapped"], stats["rejected"]), (0, 0))
+        self.assertFalse(any(m.startswith("log_mt_ref_") for m in logs), logs)
 
 
 class IconAssetTests(unittest.TestCase):

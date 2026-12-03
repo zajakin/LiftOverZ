@@ -225,11 +225,45 @@ def add_info(info, tags):
 def _fmt_num(x):
     return format(x, '.6g')
 
-def swap_genotypes_and_format(format_str, sample_str):
+# Обмен REF с k-м ALT (k >= 1): новый референс совпал с аллелем k, и аллели 0 и k меняются ролями.
+# Остальные ALT остаются на своих местах; n_alleles — число аллелей записи (1 + число ALT).
+
+def _allele_swap_map(k, n_alleles):
+    sigma = list(range(n_alleles))
+    sigma[0], sigma[k] = k, 0
+    return sigma
+
+def _permute_by_genotype(items, n_alleles, sigma):
+    """Поля Number=G (PL, GL): по значению на генотип. Гаплоидный порядок — по аллелям,
+    диплоидный — по формуле VCF: генотип a/b (a <= b) имеет номер b*(b+1)/2 + a."""
+    m = len(items)
+    new = [None] * m
+    if m == n_alleles:
+        for a in range(m):
+            new[sigma[a]] = items[a]
+        return new
+    if m == n_alleles * (n_alleles + 1) // 2:
+        for b in range(n_alleles):
+            for a in range(b + 1):
+                na, nb = sorted((sigma[a], sigma[b]))
+                new[nb * (nb + 1) // 2 + na] = items[b * (b + 1) // 2 + a]
+        return new
+    return None   # другая плоидность: значения не трогаем
+
+def _complement_value(items, k, total):
+    """Поля Number=A (AF, AC): значение для аллеля k (бывший REF) = total - сумма всех ALT."""
+    values = [float(x) for x in items]
+    new = list(items)
+    rest = total - sum(values)
+    new[k - 1] = _fmt_num(rest) if isinstance(total, float) else str(int(round(rest)))
+    return new
+
+def swap_genotypes_and_format(format_str, sample_str, k=1, n_alleles=2):
     if not format_str or not sample_str or sample_str == '.':
         return sample_str
     keys = format_str.split(':')
     vals = sample_str.split(':')
+    sigma = _allele_swap_map(k, n_alleles)
 
     def idx(name):
         i = keys.index(name) if name in keys else -1
@@ -238,32 +272,40 @@ def swap_genotypes_and_format(format_str, sample_str):
     i = idx('GT')
     if i != -1:
         tokens = re.split(r'([/|])', vals[i])
-        vals[i] = ''.join(('1' if t == '0' else '0' if t == '1' else t) for t in tokens)
+        mapped = [str(sigma[int(t)]) if t.isdigit() and int(t) < n_alleles else t for t in tokens]
+        alleles = mapped[0::2]
+        # Нефазированный генотип пишем по возрастанию (0/2, а не 2/0); у фазированного порядок значим
+        if '|' not in vals[i] and all(a.isdigit() for a in alleles):
+            mapped[0::2] = sorted(alleles, key=int)
+        vals[i] = ''.join(mapped)
 
     for name in ('PL', 'GL'):
         i = idx(name)
         if i != -1:
-            items = vals[i].split(',')
-            if len(items) in (2, 3):
-                vals[i] = ','.join(reversed(items))
+            new = _permute_by_genotype(vals[i].split(','), n_alleles, sigma)
+            if new is not None:
+                vals[i] = ','.join(new)
 
     for name in ('AD', 'ADF', 'ADR'):
         i = idx(name)
         if i != -1:
             items = vals[i].split(',')
-            if len(items) == 2:
-                vals[i] = ','.join(reversed(items))
+            if len(items) == n_alleles:
+                items[0], items[k] = items[k], items[0]
+                vals[i] = ','.join(items)
 
     i = idx('AF')
-    if i != -1 and ',' not in vals[i] and vals[i] not in ('.', ''):
-        try:
-            vals[i] = _fmt_num(1.0 - float(vals[i]))
-        except ValueError:
-            pass
+    if i != -1:
+        items = vals[i].split(',')
+        if len(items) == n_alleles - 1 and all(x not in ('.', '') for x in items):
+            try:
+                vals[i] = ','.join(_complement_value(items, k, 1.0))
+            except ValueError:
+                pass
 
     return ':'.join(vals)
 
-def swap_info_fields(info):
+def swap_info_fields(info, k=1, n_alleles=2):
     if info in ('.', ''):
         return info
     items = info.split(';')
@@ -276,13 +318,14 @@ def swap_info_fields(info):
                 pass
     for n, it in enumerate(items):
         key, eq, val = it.partition('=')
-        if not eq or ',' in val:
+        values = val.split(',')
+        if not eq or len(values) != n_alleles - 1 or any(x in ('.', '') for x in values):
             continue
         try:
             if key in ('AF', 'MLEAF'):
-                items[n] = f"{key}={_fmt_num(1.0 - float(val))}"
+                items[n] = f"{key}={','.join(_complement_value(values, k, 1.0))}"
             elif key in ('AC', 'MLEAC') and an is not None:
-                items[n] = f"{key}={an - int(val)}"
+                items[n] = f"{key}={','.join(_complement_value(values, k, an))}"
         except ValueError:
             pass
     return ';'.join(items)
@@ -420,6 +463,23 @@ def _split_genomic_ext(filename):
 def suggest_output_path(filename):
     base, ext = _split_genomic_ext(filename)
     return f"{base}_lifted{ext}"
+
+_SIDECAR_EXTS = ('.g.vcf', '.gvcf', '.vcf', '.bedgraph', '.bdg', '.bed', '.gff3', '.gff', '.gtf', '.wig', '.maf')
+_FORMAT_EXT = {'vcf': '.vcf', 'gvcf': '.g.vcf', 'bed': '.bed', 'gff': '.gff', 'wig': '.wig', 'maf': '.maf'}
+
+def sidecar_path(out_file, kind, cmd_type=None):
+    """Служебный файл рядом с результатом в том же формате и с тем же сжатием:
+    x.vcf.gz -> x.unmapped.vcf.gz, x.bed -> x.rejected.bed; без расширения — по формату (x -> x.unmapped.vcf)."""
+    name, comp = out_file, ''
+    for suf in ('.gz', '.bgz'):
+        if name.lower().endswith(suf):
+            name, comp = name[:-len(suf)], name[-len(suf):]
+            break
+    lower = name.lower()
+    for ext in _SIDECAR_EXTS:
+        if lower.endswith(ext) and len(name) > len(ext):
+            return f"{name[:-len(ext)]}.{kind}{name[-len(ext):]}{comp}"
+    return f"{name}.{kind}{_FORMAT_EXT.get(cmd_type, '')}{comp}"
 
 def parse_dnd_path(root, event_data):
     try:
@@ -604,6 +664,7 @@ class MitoResolver:
         self.matches = {}          # контиг -> {вариант: совпадений}
         self.plans = {}            # контиг -> (исходный вариант, целевой вариант, целевой контиг)
         self.contig_lengths = {}   # целевой контиг -> длина
+        self.contig_sequences = {} # целевой контиг -> последовательность (проверка REF без FASTA)
 
     @classmethod
     def create(cls, chain_file, fasta_obj, log, t):
@@ -712,6 +773,7 @@ class MitoResolver:
 
         target, contig = self._target(name, choice)
         self.contig_lengths[contig] = MITO_VARIANTS[target][1]
+        self.contig_sequences[contig] = self.refs[target]
         self.log(t("log_mt_plan", chrom=key, source=self._label(choice), basis=basis,
                    target=self._label(target)))
         return choice, target, contig
@@ -890,6 +952,7 @@ class LiftOverEngine:
         self.f_rej = None
         self.mito = None          # MitoResolver на время run(); None — митохондрия только по chain-файлу
         self._mt_out_len = {}     # выходное имя митохондриального контига -> длина (для ##contig)
+        self._unm_wig_decl = None # последнее объявление variableStep в .unmapped.wig
         self._reset_stats()
 
     def _reset_stats(self):
@@ -961,6 +1024,20 @@ class LiftOverEngine:
             self.f_unm.write(line if line.endswith('\n') else line + '\n')
         return None
 
+    def _unmapped_header(self, line):
+        """Строки заголовка входного файла — и в файл .unmapped: он остаётся файлом того же формата."""
+        if self.f_unm:
+            self.f_unm.write(line if line.endswith('\n') else line + '\n')
+
+    def _unmapped_wig(self, chrom, pos1, span, val):
+        """Непереносимая точка WIG — в виде variableStep, чтобы .unmapped.wig оставался файлом WIG."""
+        self.unmapped += 1
+        if self.f_unm:
+            if self._unm_wig_decl != (chrom, span):
+                self.f_unm.write(f"variableStep chrom={chrom}" + (f" span={span}" if span != 1 else "") + "\n")
+                self._unm_wig_decl = (chrom, span)
+            self.f_unm.write(f"{pos1}\t{val}\n")
+
     def _reject(self, parts, reason):
         self.rejected += 1
         if self.f_rej:
@@ -1002,9 +1079,13 @@ class LiftOverEngine:
         self.mito = MitoResolver.create(self.chain_file, self.fasta, self.log, self.t) if self.auto_chr else None
         self._mt_out_len = {}
 
-        unm_file = out_file + ".unmapped" if self.save_unm else None
-        rej_file = (out_file + ".rejected.vcf") if cmd_type in ('vcf', 'gvcf') else (out_file + ".rejected")
-        if not self.strict: rej_file = None
+        # Служебные файлы — в формате входного файла: x.vcf.gz -> x.unmapped.vcf.gz, x.rejected.vcf.gz
+        unm_file = sidecar_path(out_file, "unmapped", cmd_type) if self.save_unm else None
+        # Отбраковка бывает только у VCF: в строгом режиме (проверка по FASTA) и у записей митохондрии,
+        # которые и без FASTA проверяются по встроенной последовательности новой сборки
+        rej_file = (sidecar_path(out_file, "rejected", cmd_type)
+                    if cmd_type in ('vcf', 'gvcf') and (self.strict or self.mito is not None) else None)
+        self._unm_wig_decl = None
 
         handlers = {'vcf': self._run_vcf, 'gvcf': self._run_vcf, 'bed': self._run_bed,
                     'gff': self._run_gff, 'wig': self._run_wig, 'maf': self._run_maf}
@@ -1029,6 +1110,13 @@ class LiftOverEngine:
             raise
         finally:
             self.f_unm = self.f_rej = None
+
+        # Без FASTA обмен и отбраковка бывают только у митохондрии (проверка по встроенной последовательности)
+        if not self.strict:
+            if self.swapped:
+                self.log(self.t("log_mt_ref_swapped", count=self.swapped))
+            if self.rejected:
+                self.log(self.t("log_mt_ref_rejected", count=self.rejected, file=os.path.basename(rej_file)))
 
         if unm_file and self.unmapped == 0 and os.path.exists(unm_file): os.remove(unm_file)
         if rej_file and self.rejected == 0 and os.path.exists(rej_file): os.remove(rej_file)
@@ -1071,6 +1159,7 @@ class LiftOverEngine:
                 if line.startswith('##'):
                     header.append(line if line.endswith('\n') else line + '\n')
                     if self.f_rej: self.f_rej.write(header[-1])
+                    self._unmapped_header(header[-1])
                     if self.mito is not None and line.startswith('##contig='):
                         cid, clen = _CONTIG_ID_RE.search(line), _CONTIG_LEN_RE.search(line)
                         if cid and clen:
@@ -1081,6 +1170,7 @@ class LiftOverEngine:
                     if self.f_rej:
                         self.f_rej.write('##INFO=<ID=LIFTOVER_REJECT_REASON,Number=1,Type=String,Description="Reason for liftover rejection">\n')
                         self.f_rej.write(chrom_line)
+                    self._unmapped_header(chrom_line)
                     continue
                 if not line.strip(): continue
                 self._tick()
@@ -1096,7 +1186,7 @@ class LiftOverEngine:
             ]
             existing = set(re.findall(r'^##INFO=<ID=([^,>]+)', ''.join(out_header), re.M))
             new_info = []
-            if self.strict and 'LIFTOVER_SWAPPED' not in existing:
+            if (self.strict or self.swapped) and 'LIFTOVER_SWAPPED' not in existing:
                 new_info.append('##INFO=<ID=LIFTOVER_SWAPPED,Number=0,Type=Flag,Description="Reference and alternate alleles were swapped during liftover to match target genome reference">\n')
             if 'LIFTOVER_REVERSE_COMPLEMENTED' not in existing:
                 new_info.append('##INFO=<ID=LIFTOVER_REVERSE_COMPLEMENTED,Number=0,Type=Flag,Description="Alleles were reverse-complemented during liftover due to negative strand alignment">\n')
@@ -1113,13 +1203,19 @@ class LiftOverEngine:
             sorter.close()
             deferred.close()
 
-    def _normalize_left_anchor(self, chrom, pos1, ref, alts):
+    def _builtin_reference(self, contig):
+        """Встроенная последовательность мтДНК новой сборки как «мини-FASTA» для записей митохондрии."""
+        seq = self.mito.contig_sequences.get(contig) if self.mito is not None else None
+        return {contig: seq} if seq else None
+
+    def _normalize_left_anchor(self, chrom, pos1, ref, alts, reference=None):
         als = [ref] + alts
         while all(len(a) > 0 for a in als) and len({a[-1] for a in als}) == 1:
             als = [a[:-1] for a in als]
         if any(len(a) == 0 for a in als):
             if pos1 <= 1: return None
-            base = get_fasta_seq(self.fasta, chrom, pos1 - 2, pos1 - 1, self.target_lengths)
+            base = get_fasta_seq(reference if reference is not None else self.fasta,
+                                 chrom, pos1 - 2, pos1 - 1, self.target_lengths)
             if not base: return None
             als = [base + a for a in als]
             pos1 -= 1
@@ -1169,40 +1265,51 @@ class LiftOverEngine:
         else:
             cur_ref, cur_alts = ref, alts
 
-        swapped_now = False
+        swapped_k = 0   # номер ALT, ставшего новым REF (0 — обмена не было)
 
-        if not self.strict:
+        # Чем проверять REF: целевой FASTA (строгий режим), а без неё у записей митохондрии —
+        # встроенной последовательностью мтДНК новой сборки; у остальных записей без FASTA проверки нет
+        reference = self.fasta if self.strict else None
+        if reference is None and self.mito is not None and _mt_kind(self.cmap.get(chrom, chrom)):
+            reference = self._builtin_reference(lifted.chrom)
+
+        if reference is None:
             if neg:
                 parts[3] = cur_ref if cur_ref is not None else 'N'
                 parts[4] = ','.join(cur_alts)
         else:
             if has_end and neg:
-                base = get_fasta_seq(self.fasta, lifted.chrom, lifted.start0, lifted.start0 + 1, self.target_lengths)
+                base = get_fasta_seq(reference, lifted.chrom, lifted.start0, lifted.start0 + 1, self.target_lengths)
                 if base is None: return self._reject(orig, "ContigNotFoundInFasta")
                 cur_ref = base
             else:
-                fasta_ref = get_fasta_seq(self.fasta, lifted.chrom, lifted.start0, lifted.start0 + len(cur_ref), self.target_lengths)
+                fasta_ref = get_fasta_seq(reference, lifted.chrom, lifted.start0, lifted.start0 + len(cur_ref), self.target_lengths)
                 if fasta_ref is None: return self._reject(orig, "ContigNotFoundInFasta")
                 if cur_ref == fasta_ref:
                     if neg and not same_len and not any(is_symbolic(a) for a in cur_alts):
-                        norm = self._normalize_left_anchor(lifted.chrom, new_pos, cur_ref, cur_alts)
+                        norm = self._normalize_left_anchor(lifted.chrom, new_pos, cur_ref, cur_alts, reference)
                         if norm is None: return self._reject(orig, "CannotAnchorInvertedIndel")
                         new_pos, cur_ref, cur_alts = norm
-                elif len(cur_alts) == 1 and cur_alts[0] == fasta_ref and len(cur_ref) == len(fasta_ref):
-                    cur_ref, cur_alts = cur_alts[0], [cur_ref]
-                    swapped_now = True
-                    tags.insert(0, 'LIFTOVER_SWAPPED')
                 else:
-                    return self._reject(orig, "MismatchedRefAllele")
+                    # Новый референс совпал с одним из ALT: он становится REF, а прежний REF занимает его место
+                    # среди ALT (остальные ALT не меняются). Если не совпал ни с одним — запись отбраковывается.
+                    k = next((i + 1 for i, a in enumerate(cur_alts) if a == fasta_ref), 0)
+                    if not k or len(cur_ref) != len(fasta_ref):
+                        return self._reject(orig, "MismatchedRefAllele")
+                    cur_alts = list(cur_alts)
+                    cur_alts[k - 1], cur_ref = cur_ref, fasta_ref
+                    swapped_k = k
+                    tags.insert(0, 'LIFTOVER_SWAPPED')
             parts[3] = cur_ref
             parts[4] = ','.join(cur_alts)
 
-        if swapped_now:
+        if swapped_k:
+            n_alleles = 1 + len(cur_alts)
             if len(parts) >= 10:
                 fmt = parts[8]
                 for s_idx in range(9, len(parts)):
-                    parts[s_idx] = swap_genotypes_and_format(fmt, parts[s_idx])
-            parts[7] = swap_info_fields(parts[7])
+                    parts[s_idx] = swap_genotypes_and_format(fmt, parts[s_idx], swapped_k, n_alleles)
+            parts[7] = swap_info_fields(parts[7], swapped_k, n_alleles)
             self.swapped += 1
 
         if has_end: parts[7] = END_SUB.sub(lambda mm: mm.group(1) + str(new_end), parts[7])
@@ -1228,6 +1335,7 @@ class LiftOverEngine:
             for line in f_in:
                 if line.startswith(('#', 'track', 'browser')):
                     header.append(line if line.endswith('\n') else line + '\n')
+                    self._unmapped_header(header[-1])
                     continue
                 if not line.strip(): continue
                 self._tick()
@@ -1290,6 +1398,7 @@ class LiftOverEngine:
                     continue
                 if line.startswith('#'):
                     header.append(line if line.endswith('\n') else line + '\n')
+                    self._unmapped_header(header[-1])
                     if self.mito is not None and line.startswith('##sequence-region'):
                         p = line.split()
                         if len(p) >= 4 and p[3].isdigit():
@@ -1349,10 +1458,13 @@ class LiftOverEngine:
                     # сначала выводим уже накопленные данные, иначе строка окажется выше них
                     flush()
                     f_out.write(sline + '\n')
+                    self._unmapped_header(sline)
                     continue
                 if sline.startswith('track'):
                     flush()
                     f_out.write(sline + '\n')
+                    self._unmapped_header(sline)
+                    self._unm_wig_decl = None   # после track нужно новое объявление variableStep
                     chrom = mode = None
                     continue
                 if sline.startswith(('variableStep', 'fixedStep')):
@@ -1377,15 +1489,16 @@ class LiftOverEngine:
                         pos1, val = int(parts[0]), parts[1]
                     if chrom is None or mode is None: raise ValueError
                 except (ValueError, IndexError):
-                    self._unmapped(f"{chrom}\t{sline}\n")
+                    # строку не удалось разобрать: в .unmapped.wig она идёт комментарием
+                    self._unmapped(f"# {chrom}\t{sline}\n")
                     continue
 
                 if pos1 < 1 or span < 1:
-                    self._unmapped(f"{chrom}\t{pos1}\t{val}\n")
+                    self._unmapped_wig(chrom, pos1, span, val)
                     continue
                 lifted = self._lift_interval(chrom, pos1 - 1, pos1 - 1 + span - 1)
                 if lifted is None or not lifted.exact or (lifted.end0 - lifted.start0 + 1) != span:
-                    self._unmapped(f"{chrom}\t{pos1}\t{val}\n")
+                    self._unmapped_wig(chrom, pos1, span, val)
                     continue
                 target_c = self._format_output_chrom(chrom, lifted.chrom, chrom in self.cmap)
                 if lifted.strand == '-': self.inverted += 1
@@ -1414,11 +1527,13 @@ class LiftOverEngine:
             for line in f_in:
                 if line.startswith('#'):
                     header.append(line if line.endswith('\n') else line + '\n')
+                    self._unmapped_header(header[-1])
                     continue
                 if not line.strip(): continue
                 parts = line.rstrip('\r\n').split('\t')
                 if header_line is None:
                     header_line = line if line.endswith('\n') else line + '\n'
+                    self._unmapped_header(header_line)
                     if 'Chromosome' in parts: chr_idx = parts.index('Chromosome')
                     if 'Start_Position' in parts: start_idx = parts.index('Start_Position')
                     if 'End_Position' in parts: end_idx = parts.index('End_Position')
@@ -1492,9 +1607,10 @@ def _same_path(path_a, path_b):
 def _output_artifact_paths(out, cmd_type=None, save_unmapped=False, strict=False):
     paths = [out]
     if save_unmapped:
-        paths.append(out + ".unmapped")
-    if strict:
-        paths.append(out + (".rejected.vcf" if cmd_type in ("vcf", "gvcf") else ".rejected"))
+        paths.append(sidecar_path(out, "unmapped", cmd_type))
+    # Отбракованные записи бывают только у VCF — в строгом режиме и у митохондрии в быстром режиме
+    if cmd_type in ("vcf", "gvcf") or (strict and cmd_type is None):
+        paths.append(sidecar_path(out, "rejected", cmd_type))
     return paths
 
 
@@ -1950,7 +2066,8 @@ class LiftOverZApp:
             if st['inverted_skipped']:
                 self.log(t("log_inverted_skipped", count=st['inverted_skipped']))
 
-            if fasta_obj is not None:
+            # Обмен и отбраковка без FASTA бывают у митохондрии: тогда тоже полная сводка, чтобы сходились числа
+            if fasta_obj is not None or st['swapped'] or st['rejected']:
                 self.log(t("log_summary_fasta", total=st['total'], mapped=st['mapped'], swapped=st['swapped'],
                            rejected=st['rejected'], unmapped=st['unmapped']))
                 msg = t("success_message_fasta", mapped=st['mapped'], total=st['total'], swapped=st['swapped'],
@@ -2060,7 +2177,7 @@ def run_cli(args):
     if st['inverted_skipped']:
         print(t("log_inverted_skipped", count=st['inverted_skipped']))
 
-    if fasta_obj is not None:
+    if fasta_obj is not None or st['swapped'] or st['rejected']:
         print(t("log_summary_fasta", total=st['total'], mapped=st['mapped'], swapped=st['swapped'],
                    rejected=st['rejected'], unmapped=st['unmapped']))
     else:

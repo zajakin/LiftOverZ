@@ -58,6 +58,8 @@
   "mt_basis_header": "kontigo ilgis {length} failo antraštėje",
   "log_mt_poor_fit": "ĮSPĖJIMAS: kontigo {chrom} REF aleliai neatitinka nė vienos žinomos mitochondrijų referencijos ({stats}). Patikrinkite, ar chain failas atitinka įvesties failo surinkimą.",
   "log_mt_fasta_unknown": "ĮSPĖJIMAS: tikslinės FASTA mitochondrijų kontigas {chrom} neatitinka nė vienos įtaisytos referencijos (rCRS, Yoruba, CHM13); mitochondrijų įrašai konvertuojami tik pagal chain failą.",
+  "log_mt_ref_swapped": "Mitochondrijų DNR: {count} įrašuose REF ir ALT sukeisti pagal naujo surinkimo įtaisytą referencinę seką (žymė LIFTOVER_SWAPPED).",
+  "log_mt_ref_rejected": "Mitochondrijų DNR: įrašai, neatitinkantys naujo surinkimo įtaisytos referencinės sekos ({count}), įrašyti į {file}.",
   "preset_custom": "Pasirinktinis Chain failas (pasirinkite arba vilkite)...",
   "preset_hg19_to_hg38": "Žmogus: hg19 (GRCh37) → hg38 (GRCh38)",
   "preset_hg38_to_hg19": "Žmogus: hg38 (GRCh38) → hg19 (GRCh37)",

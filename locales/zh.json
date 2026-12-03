@@ -58,6 +58,8 @@
   "mt_basis_header": "文件头中的 contig 长度为 {length}",
   "log_mt_poor_fit": "警告：{chrom} 上的 REF 等位基因与任何已知线粒体参考序列都不吻合（{stats}）。请检查 chain 文件是否与输入文件的基因组版本一致。",
   "log_mt_fasta_unknown": "警告：目标 FASTA 中的线粒体 contig {chrom} 与任何内置参考序列（rCRS、Yoruba、CHM13）都不匹配；线粒体记录仅按 chain 文件转换。",
+  "log_mt_ref_swapped": "线粒体 DNA：已根据新基因组版本的内置参考序列，在 {count} 条记录中交换 REF 和 ALT（标记 LIFTOVER_SWAPPED）。",
+  "log_mt_ref_rejected": "线粒体 DNA：{count} 条记录与新基因组版本的内置参考序列不符，已写入 {file}。",
   "preset_custom": "自定义 Chain 文件 (选择或拖放)...",
   "preset_hg19_to_hg38": "人类: hg19 (GRCh37) → hg38 (GRCh38)",
   "preset_hg38_to_hg19": "人类: hg38 (GRCh38) → hg19 (GRCh37)",

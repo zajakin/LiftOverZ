@@ -40,13 +40,13 @@ It runs as a single portable executable **without installation** (installation p
 * **Automatic Coordinate Sorting (bounded memory):** Re-orders output entries by chromosome and genomic coordinate so that results can be indexed with `tabix` or loaded into genome browsers without external sorting tools. Very large inputs are sorted with an external merge sort (temporary files), so whole-genome VCFs do not have to fit into RAM.
 * **Optional Target FASTA Reference Validation:** Provide a target reference genome FASTA file (`pyfaidx`) to enable full biological validation for VCF files:
   * **Strand Flips:** On inverted (`-`) alignment blocks `REF`/`ALT` are reverse-complemented (IUPAC-aware), multi-base alleles are anchored at the correct end, indels are re-anchored to the base on their left using the target FASTA, and records are tagged `LIFTOVER_REVERSE_COMPLEMENTED`.
-  * **REF/ALT Swapping:** When the reference allele in the new build switches to the variant allele, alleles are swapped (`REF` <-> `ALT`); diploid **and haploid** genotypes (`GT`), `PL`/`GL`, `AD`/`ADF`/`ADR` and `FORMAT/AF` are recalculated, INFO `AF`/`MLEAF` become `1-x`, `AC`/`MLEAC` become `AN-x`, and entries are flagged with `LIFTOVER_SWAPPED`. Other custom INFO fields (e.g. frequencies copied from external databases) cannot be recalculated and are left unchanged.
-  * **Mismatch Audit:** True reference mismatches are cleanly diverted into a `.rejected.vcf` file with detailed annotations (`LIFTOVER_REJECT_REASON=MismatchedRefAllele`).
+  * **REF/ALT Swapping:** When the reference allele in the new build switches to the variant allele, alleles are swapped (`REF` <-> `ALT`); diploid **and haploid** genotypes (`GT`), `PL`/`GL`, `AD`/`ADF`/`ADR` and `FORMAT/AF` are recalculated, INFO `AF`/`MLEAF` become `1-x`, `AC`/`MLEAC` become `AN-x`, and entries are flagged with `LIFTOVER_SWAPPED`. Multi-allelic records are swapped too: the `ALT` that matches the new reference becomes `REF`, the old `REF` takes its place among the `ALT`s, allele numbers in `GT` are renumbered and `PL`/`GL` are reordered by genotype. Other custom INFO fields (e.g. frequencies copied from external databases) cannot be recalculated and are left unchanged.
+  * **Mismatch Audit:** True reference mismatches are cleanly diverted into a `.rejected.vcf` side file (e.g. `result.rejected.vcf.gz` next to `result.vcf.gz`) with detailed annotations (`LIFTOVER_REJECT_REASON=MismatchedRefAllele`).
 * **Intuitive GUI with Drag & Drop & Reset:** Drop input files, chain files, target FASTA, or mapping tables straight into the interface. Includes a one-click Reset button to safely process multiple files consecutively.
 * **Full CLI Support:** Launch the executable with command-line arguments to completely bypass the GUI and run liftovers headlessly in automated bash scripts or server pipelines.
 * **Broad Genomic Format Support:** Automatically detects and converts 6 major genomic formats (VCF, gVCF, BED, GFF/GTF, Wiggle, MAF).
 * **Transparent Gzip / BGZF Compression:** Reads `.gz` / `.bgz` (detected by file signature, not by extension) without pre-decompression. Output files ending in `.gz` or `.bgz` are written as true **BGZF** (block-gzip, built in, no extra dependencies), so they can be indexed directly with `tabix -p vcf out.vcf.gz` or `bcftools index`.
-* **Unmapped Records Audit:** Exports unmapped records (including malformed lines and records whose `REF` crosses an alignment gap) into a dedicated `.unmapped` file for downstream verification.
+* **Unmapped Records Audit:** Exports unmapped records (including malformed lines and records whose `REF` crosses an alignment gap) into a side file in the same format, with the header of the input file: `result.unmapped.vcf`, `result.unmapped.bed`, `result.unmapped.wig` and so on (compressed like the result).
 * **Extensible Internationalization (i18n):** Shipped with 10 languages (English, Russian, Latvian, German, Spanish, Lithuanian, Estonian, Chinese, Hindi, Arabic) with automatic OS language detection.
 
 ---
@@ -98,6 +98,8 @@ A contig name does not reliably tell which sequence the coordinates refer to (fo
 
 The destination sequence is the one present in the **target FASTA** (recognised by its sequence, so an hg19 FASTA with rCRS under `chrM`, or `chm13v2.0_maskedY_rCRS`, is handled correctly); without a FASTA the same naming rule is applied to the target assembly (`chrM` → legacy hg19 `chrM`, `MT`/`chrMT` → rCRS). Coordinates are then translated with the built-in alignments: the MITOMAP table for Yoruba, and for CHM13 a global alignment that agrees with the UCSC hg38ToHs1 chain wherever that chain maps and also covers the D-loop region 1-576 missing from it. The decision is written to the log, e.g. `Mitochondrial DNA, contig chrM: input is Yoruba (NC_001807.4) [REF: Yoruba 5/5, rCRS 3/5], output is rCRS (NC_012920.1).`
 
+Because the new mitochondrial sequence is known, VCF records on it are also checked **without a target FASTA**: at the 38 positions where Yoruba and rCRS differ (and the one where CHM13 differs from rCRS) the old `REF` no longer matches the new reference. If the new reference base is one of the `ALT` alleles, `REF` and `ALT` are swapped exactly as in Strict Mode (genotypes, `AD`, `PL`, `AF`/`AC` recalculated, tag `LIFTOVER_SWAPPED`). Records that cannot be fixed this way (the new base is none of the alleles, an indel covering such a position, a gVCF block starting there) are written to `.rejected.vcf` with `LIFTOVER_REJECT_REASON=MismatchedRefAllele`. Positions that do not exist in the other sequence (the rCRS placeholder 3107 and the three Yoruba insertions) cannot be lifted at all and go to `.unmapped`. MAF files are not changed.
+
 This happens when the chain file name identifies human assemblies (`hg18`, `hg19`/`GRCh37`, `hg38`/`GRCh38`, `hs1`/`chm13v2`, e.g. `hg19ToHg38.over.chain.gz`) and *Auto-match 'chr' prefix* is on. Otherwise (other species, custom chain names, `--no-auto-chr`, or a target FASTA whose mitochondrion matches none of the bundled sequences) mitochondrial records are converted with the chain file as described below.
 
 #### Fallback: name-aware handling through the chain file (`chrM` vs `chrMT`)
@@ -132,6 +134,7 @@ LiftOverZ provides two flexible operating modes for VCF liftover:
    * Does not require downloading multi-gigabyte reference genomes; memory use stays bounded thanks to external sorting.
    * Ideal for targeted sequencing, SNP arrays, mitochondrial analyses, and non-critical research queries.
    * On inverted (`-`) alignment blocks, SNVs and equal-length MNVs are reverse-complemented automatically. Length-changing variants (indels) on inverted blocks cannot be represented correctly without the target sequence, so they are written to `.unmapped` and counted in the log - use Strict Mode for them.
+   * Mitochondrial records are the exception: their new reference sequence is built in, so even without a FASTA their `REF` is checked like in Strict Mode. Where the new mtDNA has the former `ALT` allele, `REF` and `ALT` are swapped (`LIFTOVER_SWAPPED`); records that cannot be fixed this way go to `.rejected.vcf`. The log reports both counts.
 2. **Strict Mode (Target FASTA provided):**
    * Rapidly queries target nucleotide sequence using indexed FASTA (`pyfaidx`).
    * Validates target `REF` sequence against the new reference build.
@@ -179,7 +182,7 @@ LiftOverZ fully supports headless execution. If you pass any command-line argume
 * `--fasta` : Target reference FASTA for strict biological validation (Optional)
 * `--map` : Chromosome mapping file (Optional)
 * `--no-auto-chr` : Disable auto-matching of `chr` and `MT` prefixes (and the automatic identification of the mitochondrial sequence)
-* `--no-unmapped` : Do not save unmapped records to a `.unmapped` file
+* `--no-unmapped` : Do not save unmapped records to a `.unmapped.<ext>` side file
 * `--lang` : Language code for log output (`en`, `ru`, `zh`, `hi`, `es`, `ar`, etc.)
 * `-V, --version` : Print the program version and exit
 
@@ -188,7 +191,7 @@ LiftOverZ fully supports headless execution. If you pass any command-line argume
 * **Headless Linux servers:** the CLI works without a display, without `tkinter` and without `pyfaidx` (the latter is only needed for `--fasta`). Started without arguments on a machine without Tk, the program prints a hint instead of crashing.
 * Errors are written to `stderr`; the exit code is `0` on success and `1` on any error, so the tool is safe to use in `&&` chains and CI pipelines.
 * The same safety checks as in the GUI apply: the input file must exist, the output folder must exist, and the output file must differ from the input file.
-* Output protection: neither the output file nor its `.unmapped` / `.rejected` side files may overwrite the input, the chain file, the target FASTA or the chromosome mapping file.
+* Output protection: neither the output file nor its `.unmapped.<ext>` / `.rejected.<ext>` side files may overwrite the input, the chain file, the target FASTA or the chromosome mapping file.
 * Logs are printed with replacement characters if the console cannot display the chosen language (e.g. Chinese in a legacy Windows code page).
 
 ---
@@ -199,7 +202,7 @@ LiftOverZ fully supports headless execution. If you pass any command-line argume
 * **Inverted blocks:** coordinates, strand columns and alleles are flipped as described above. VCF breakend (`BND`) alleles on inverted blocks are sent to `.unmapped`.
 * **Malformed and short lines:** unparsable lines are written to `.unmapped`; VCF lines with fewer than 8 columns are padded with `.`; blank lines are ignored. Therefore `Total = Mapped + Unmapped + Rejected`.
 * **Line endings:** output always uses `LF`, also on Windows (CRLF breaks several VCF tools).
-* **Failures:** if a run fails, partially written output files are removed instead of being left behind. The main output and all sidecar outputs (`.unmapped`, `.rejected.vcf` / `.rejected`) are checked against the input, Chain, FASTA, and chromosome mapping files to prevent accidental overwrites.
+* **Failures:** if a run fails, partially written output files are removed instead of being left behind. The main output and all sidecar outputs (`*.unmapped.<ext>`, `*.rejected.vcf`) are checked against the input, Chain, FASTA, and chromosome mapping files to prevent accidental overwrites.
 * **Text encoding:** input is read as UTF-8 and a leading BOM (added by Windows editors) is tolerated and removed; output is always written as UTF-8 without BOM. This also applies to the chromosome mapping file and to custom `locales/*.json` translations.
 
 ---
@@ -232,7 +235,7 @@ LiftOverZ fully supports headless execution. If you pass any command-line argume
 
 * **Target Reference FASTA (Optional):** Path to target assembly FASTA file (`.fa`, `.fasta`, `.fa.gz`). Automatically generates a `.fai` index on first run if missing (the folder must be writable). Compressed FASTA must be **bgzip**-compressed — plain gzip is not supported by `pyfaidx`.
 * **Auto-match 'chr' prefix:** When checked, reconciles naming variants of ordinary contigs between NCBI/Ensembl (`1`, `2`) and UCSC (`chr1`, `chr2`) and keeps the input style in the output. Mitochondrial names are matched more strictly: `chrM` and `chrMT` are never treated as aliases of each other, un-prefixed `MT`/`M` are resolved using the names and lengths found in the chain/FASTA, and `chrM` is not matched to a chain contig named `MT` (use the chromosome mapping file for that). See *Mitochondrial Contig Names* above. With this option on, human mitochondrial contigs are also identified by their data and converted with the built-in alignments (see *Automatic identification of the mitochondrial sequence*); with it off, only the chain file is used.
-* **Save unmapped records:** Generates a `.unmapped` file containing lines that could not be lifted over.
+* **Save unmapped records:** Generates a side file in the input format (`*.unmapped.vcf`, `*.unmapped.bed`, ...) containing the records that could not be lifted over, with the header of the input file.
 * **Chromosome Mapping File (Optional):** Whitespace-delimited text file mapping custom contig names (lines starting with `#` are ignored). Contigs listed here are written to the output with the target-build name from the chain file (e.g. `NC_000001.10` -> `chr1`):
 ```text
 NC_000001.10   chr1
@@ -337,13 +340,13 @@ pyinstaller --onefile --noconsole \
 * **Автоматическая сортировка координат (ограниченная память):** Записи в выходном файле упорядочиваются по хромосоме и координатам, поэтому результат можно сразу индексировать с помощью `tabix` или загружать в IGV без внешних утилит сортировки. Очень большие файлы сортируются внешней сортировкой слиянием (временные файлы), поэтому VCF полного генома не обязан помещаться в ОЗУ.
 * **Опциональная биологическая валидация по целевой FASTA:** Подключение референсного файла новой сборки (`pyfaidx`) позволяет выполнять полную валидацию VCF:
   * **Инверсия цепей (Strand Flip):** На инвертированных блоках (`-`) аллели `REF`/`ALT` переводятся в обратный комплемент (с учётом кодов IUPAC), многобазовые аллели привязываются к правильному концу, инделы заново якорятся на основание слева по целевой FASTA, а записи получают тег `LIFTOVER_REVERSE_COMPLEMENTED`.
-  * **Замена аллелей (REF/ALT Swap):** Если референс в новой сборке сменился на мутантный аллель, программа производит замену `REF` <-> `ALT`; пересчитываются диплоидные **и гаплоидные** генотипы `GT`, поля `PL`/`GL`, `AD`/`ADF`/`ADR` и `FORMAT/AF`, в INFO `AF`/`MLEAF` становятся `1-x`, а `AC`/`MLEAC` — `AN-x`; запись маркируется тегом `LIFTOVER_SWAPPED`. Прочие пользовательские поля INFO (например, частоты из внешних баз) пересчитать невозможно, они остаются без изменений.
-  * **Отбраковка несовпадений:** Строки, где референс не сошёлся с новой сборкой, выводятся в отдельный валидный файл `.rejected.vcf` с указанием причины `LIFTOVER_REJECT_REASON=MismatchedRefAllele`.
+  * **Замена аллелей (REF/ALT Swap):** Если референс в новой сборке сменился на мутантный аллель, программа производит замену `REF` <-> `ALT`; пересчитываются диплоидные **и гаплоидные** генотипы `GT`, поля `PL`/`GL`, `AD`/`ADF`/`ADR` и `FORMAT/AF`, в INFO `AF`/`MLEAF` становятся `1-x`, а `AC`/`MLEAC` — `AN-x`; запись маркируется тегом `LIFTOVER_SWAPPED`. Многоаллельные записи тоже меняются: `ALT`, совпавший с новым референсом, становится `REF`, прежний `REF` занимает его место среди `ALT`, номера аллелей в `GT` перенумеровываются, а `PL`/`GL` переставляются по генотипам. Прочие пользовательские поля INFO (например, частоты из внешних баз) пересчитать невозможно, они остаются без изменений.
+  * **Отбраковка несовпадений:** Строки, где референс не сошёлся с новой сборкой, выводятся в отдельный валидный файл `.rejected.vcf` (например, `result.rejected.vcf.gz` рядом с `result.vcf.gz`) с указанием причины `LIFTOVER_REJECT_REASON=MismatchedRefAllele`.
 * **Интерфейс с Drag & Drop и кнопкой Reset:** Перетаскивайте входные файлы, сторонние chain-файлы, целевую FASTA и карты хромосом мышью. Кнопка «Сброс» позволяет быстро очистить состояние при пакетной обработке файлов.
 * **Полноценный CLI (Командная строка):** При передаче аргументов командной строки программа не загружает графический интерфейс (GUI) и работает в консольном режиме, что идеально подходит для серверных bash-скриптов.
 * **Поддержка 6 основных геномных форматов:** Автоматическое распознавание VCF, gVCF, BED, GFF/GTF, Wiggle, MAF.
 * **Прозрачная работа с Gzip / BGZF:** Чтение `.gz` / `.bgz` (определяется по сигнатуре файла, а не по расширению) без предварительной распаковки. Выходные файлы с расширением `.gz` или `.bgz` записываются как настоящий **BGZF** (блочный gzip, реализован встроенно, без дополнительных зависимостей), поэтому их можно сразу индексировать командами `tabix -p vcf out.vcf.gz` или `bcftools index`.
-* **Аудит неперенесённых строк:** Запись пропущенных строк (включая некорректные и те, у которых `REF` пересекает разрыв выравнивания) в файл `.unmapped` для последующего контроля. Выходной файл и служебные файлы защищены от случайной перезаписи входных данных.
+* **Аудит неперенесённых строк:** Запись пропущенных строк (включая некорректные и те, у которых `REF` пересекает разрыв выравнивания) в отдельный файл того же формата с заголовком входного файла: `result.unmapped.vcf`, `result.unmapped.bed`, `result.unmapped.wig` и т. д. (сжатый так же, как результат). Выходной файл и служебные файлы защищены от случайной перезаписи входных данных.
 * **Мультиязычность (i18n):** Встроенная поддержка 10 языков (английский, русский, латышский, немецкий, испанский, литовский, эстонский, китайский, хинди, арабский) с автоопределением языка системы.
 
 ---
@@ -395,6 +398,8 @@ pyinstaller --onefile --noconsole \
 
 Целевая последовательность — та, что есть в **целевой FASTA** (она распознаётся по самой последовательности, поэтому hg19 FASTA с rCRS под именем `chrM` или `chm13v2.0_maskedY_rCRS` обрабатываются правильно); без FASTA то же правило имён применяется к целевой сборке (`chrM` → устаревший hg19 `chrM`, `MT`/`chrMT` → rCRS). Координаты переносятся по встроенным выравниваниям: для Yoruba — по таблице MITOMAP, для CHM13 — по глобальному выравниванию, которое совпадает с цепочкой UCSC hg38ToHs1 везде, где она что-то переносит, и дополнительно покрывает D-петлю 1–576, которой в ней нет. Решение записывается в журнал, например: `Митохондриальная ДНК, контиг chrM: во входном файле Yoruba (NC_001807.4) [REF: Yoruba 5/5, rCRS 3/5], в результате rCRS (NC_012920.1).`
 
+Поскольку новая последовательность митохондрии известна, записи VCF на ней проверяются и **без целевой FASTA**: в 38 позициях, где Yoruba и rCRS различаются (и в одной, где CHM13 отличается от rCRS), прежний `REF` уже не совпадает с новым референсом. Если новая буква референса — один из аллелей `ALT`, `REF` и `ALT` меняются местами так же, как в строгом режиме (пересчитываются генотипы, `AD`, `PL`, `AF`/`AC`, ставится тег `LIFTOVER_SWAPPED`). Записи, которые так исправить нельзя (новой буквы нет среди аллелей, индел накрывает такую позицию, блок gVCF начинается в ней), пишутся в `.rejected.vcf` с причиной `LIFTOVER_REJECT_REASON=MismatchedRefAllele`. Позиции, которых нет в другой последовательности (заглушка rCRS 3107 и три вставки Yoruba), перенести нельзя вообще — они попадают в `.unmapped`. Файлы MAF не меняются.
+
 Так происходит, если имя chain-файла указывает на сборки человека (`hg18`, `hg19`/`GRCh37`, `hg38`/`GRCh38`, `hs1`/`chm13v2`, например `hg19ToHg38.over.chain.gz`) и включено *авто-сопоставление префикса 'chr'*. В остальных случаях (другие виды, нестандартные имена цепочек, `--no-auto-chr` или целевая FASTA, митохондрия которой не совпадает ни с одной встроенной) записи митохондрии переносятся по chain-файлу, как описано ниже.
 
 #### Запасной путь: обработка по chain-файлу с учётом имён (`chrM` и `chrMT`)
@@ -427,6 +432,7 @@ pyinstaller --onefile --noconsole \
    * Не требует загрузки многогигабайтных референсов и сторонних баз; потребление памяти ограничено благодаря внешней сортировке.
    * Оптимален для таргетных панелей, микрочипов, митохондрий и рутинных исследовательских задач.
    * На инвертированных блоках (`-`) SNV и MNV одинаковой длины автоматически переводятся в обратный комплемент. Варианты с изменением длины (инделы) на таких блоках нельзя корректно записать без целевой последовательности, поэтому они попадают в `.unmapped` и учитываются в логе — для них используйте строгий режим.
+   * Исключение — записи митохондрии: их новая последовательность встроена в программу, поэтому и без FASTA их `REF` проверяется так же, как в строгом режиме. Если в новой мтДНК стоит бывший аллель `ALT`, `REF` и `ALT` меняются местами (`LIFTOVER_SWAPPED`); записи, которые так исправить нельзя, попадают в `.rejected.vcf`. Оба числа выводятся в журнал.
 2. **Строгий режим (указан файл Target FASTA):**
    * Мгновенное чтение нуклеотидов новой сборки по индексу FASTA (`pyfaidx`).
    * Полная проверка совпадения референсного нуклеотида новой сборки с полем `REF`.
@@ -474,7 +480,7 @@ LiftOverZ полностью поддерживает работу в терми
 * `--fasta` : Файл FASTA целевой сборки для строгой биологической валидации (Опционально)
 * `--map` : Файл пользовательской карты хромосом (Опционально)
 * `--no-auto-chr` : Отключить авто-сопоставление префиксов `chr` и `MT` (и автоматическое распознавание митохондриальной последовательности)
-* `--no-unmapped` : Не создавать файл `.unmapped` для пропущенных записей
+* `--no-unmapped` : Не создавать файл `.unmapped.<расширение>` для пропущенных записей
 * `--lang` : Код языка для вывода в консоль (`en`, `ru`, `zh`, `hi`, `es`, `ar`, и т.д.)
 * `-V, --version` : Показать версию программы и выйти
 
@@ -483,7 +489,7 @@ LiftOverZ полностью поддерживает работу в терми
 * **Серверы Linux без графики:** CLI работает без дисплея, без `tkinter` и без `pyfaidx` (последний нужен только для `--fasta`). При запуске без аргументов на машине без Tk программа выводит подсказку, а не падает.
 * Ошибки пишутся в `stderr`; код возврата `0` при успехе и `1` при любой ошибке, поэтому утилиту безопасно использовать в цепочках `&&` и CI-конвейерах.
 * Действуют те же проверки, что и в GUI: входной файл должен существовать, папка вывода — тоже, а выходной файл не может совпадать с входным.
-* Защита выходных файлов: ни выходной файл, ни его побочные `.unmapped` / `.rejected` не могут перезаписать входной файл, chain-файл, целевую FASTA или файл соответствия хромосом.
+* Защита выходных файлов: ни выходной файл, ни его побочные `.unmapped.<расширение>` / `.rejected.<расширение>` не могут перезаписать входной файл, chain-файл, целевую FASTA или файл соответствия хромосом.
 * Если консоль не умеет отображать выбранный язык (например, китайский в устаревшей кодовой странице Windows), вместо символов выводится «?».
 
 ---
@@ -494,7 +500,7 @@ LiftOverZ полностью поддерживает работу в терми
 * **Инвертированные блоки:** координаты, столбцы цепи и аллели переворачиваются, как описано выше. Аллели-брейкенды VCF (`BND`) на инвертированных блоках отправляются в `.unmapped`.
 * **Некорректные и короткие строки:** строки, которые не удалось разобрать, пишутся в `.unmapped`; строки VCF короче 8 столбцов дополняются `.`; пустые строки игнорируются. Поэтому всегда `Всего = Перенесено + Пропущено + Отклонено`.
 * **Переводы строк:** на выходе всегда `LF`, в том числе в Windows (CRLF ломает ряд VCF-утилит).
-* **Сбои:** при ошибке недописанные выходные файлы удаляются, а не остаются на диске. Основной выходной файл и все побочные (`.unmapped`, `.rejected.vcf` / `.rejected`) проверяются на совпадение с входным файлом, chain-файлом, FASTA и файлом соответствия хромосом, чтобы исключить случайную перезапись.
+* **Сбои:** при ошибке недописанные выходные файлы удаляются, а не остаются на диске. Основной выходной файл и все побочные (`*.unmapped.<расширение>`, `*.rejected.vcf`) проверяются на совпадение с входным файлом, chain-файлом, FASTA и файлом соответствия хромосом, чтобы исключить случайную перезапись.
 * **Кодировка текста:** вход читается как UTF-8, ведущий BOM (его добавляют редакторы Windows) допускается и отбрасывается; выход всегда записывается как UTF-8 без BOM. Это относится и к файлу соответствия хромосом, и к собственным переводам `locales/*.json`.
 
 ---
@@ -527,7 +533,7 @@ LiftOverZ полностью поддерживает работу в терми
 
 * **Целевой референс FASTA (Опционально):** Путь к FASTA-файлу целевой сборки (`.fa`, `.fasta`, `.fa.gz`). При первом запуске автоматически создаёт `.fai` индекс, если он отсутствует (папка должна быть доступна для записи). Сжатая FASTA должна быть упакована **bgzip** — обычный gzip `pyfaidx` не поддерживает.
 * **Авто-сопоставление префикса 'chr':** Устраняет различия в названиях обычных контигов между NCBI/Ensembl (`1`, `2`) и UCSC (`chr1`, `chr2`), сохраняя в результате стиль входного файла. Для митохондрии правила строже: `chrM` и `chrMT` никогда не считаются псевдонимами друг друга, имена без префикса `MT`/`M` сопоставляются с учётом имён и длин, найденных в chain/FASTA, а `chrM` не сопоставляется автоматически с контигом цепочки `MT` (для этого используйте файл соответствия хромосом). См. раздел «Имена митохондриального контига» выше. Когда опция включена, митохондриальные контиги человека дополнительно распознаются по данным и переносятся по встроенным выравниваниям (см. «Автоматическое распознавание митохондриальной последовательности»); когда выключена — используется только chain-файл.
-* **Сохранять неперенесённые записи:** Создаёт файл `.unmapped` со строками, для которых в цепочке переноса не нашлось пары.
+* **Сохранять неперенесённые записи:** Создаёт файл в формате входного (`*.unmapped.vcf`, `*.unmapped.bed`, …) с записями, которые не удалось перенести, и с заголовком входного файла.
 * **Файл соответствия хромосом (Опционально):** Текстовый файл с соответствиями нестандартных имен (разделитель — пробел или табуляция, строки с `#` игнорируются). Перечисленные здесь контиги записываются в результат под именем целевой сборки из chain-файла (например, `NC_000001.10` -> `chr1`).
 ```text
 NC_000001.10   chr1

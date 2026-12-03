@@ -58,6 +58,8 @@
   "mt_basis_header": "Contig-Länge {length} im Dateikopf",
   "log_mt_poor_fit": "WARNUNG: Die REF-Allele auf {chrom} passen zu keiner bekannten mitochondrialen Referenz ({stats}). Prüfen Sie, ob die Chain-Datei zur Assembly der Eingabedatei passt.",
   "log_mt_fasta_unknown": "WARNUNG: Der mitochondriale Contig {chrom} der Ziel-FASTA entspricht keiner eingebauten Referenz (rCRS, Yoruba, CHM13); mitochondriale Einträge werden nur mit der Chain-Datei konvertiert.",
+  "log_mt_ref_swapped": "Mitochondriale DNA: In {count} Einträgen wurden REF und ALT anhand der eingebauten Referenzsequenz der neuen Assembly vertauscht (Tag LIFTOVER_SWAPPED).",
+  "log_mt_ref_rejected": "Mitochondriale DNA: {count} Einträge passen nicht zur eingebauten Referenzsequenz der neuen Assembly und wurden in {file} geschrieben.",
   "preset_custom": "Benutzerdefinierte Chain-Datei (auswählen oder ablegen)...",
   "preset_hg19_to_hg38": "Mensch: hg19 (GRCh37) → hg38 (GRCh38)",
   "preset_hg38_to_hg19": "Mensch: hg38 (GRCh38) → hg19 (GRCh37)",

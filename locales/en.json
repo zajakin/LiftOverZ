@@ -58,6 +58,8 @@
   "mt_basis_header": "contig length {length} in the file header",
   "log_mt_poor_fit": "WARNING: REF alleles on {chrom} fit none of the known mitochondrial references ({stats}). Check that the chain file matches the assembly of the input file.",
   "log_mt_fasta_unknown": "WARNING: mitochondrial contig {chrom} of the target FASTA matches none of the built-in references (rCRS, Yoruba, CHM13); mitochondrial records are converted with the chain file only.",
+  "log_mt_ref_swapped": "Mitochondrial DNA: in {count} records REF and ALT were swapped to match the built-in reference sequence of the new assembly (tag LIFTOVER_SWAPPED).",
+  "log_mt_ref_rejected": "Mitochondrial DNA: {count} records do not match the built-in reference sequence of the new assembly and were written to {file}.",
   "preset_custom": "Custom Chain File (choose or drag & drop)...",
   "preset_hg19_to_hg38": "Human: hg19 (GRCh37) → hg38 (GRCh38)",
   "preset_hg38_to_hg19": "Human: hg38 (GRCh38) → hg19 (GRCh37)",
