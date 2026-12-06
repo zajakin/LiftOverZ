@@ -235,3 +235,6 @@ LiftOverZ-*-installation.*
 /licenses/linux/
 dist-scan/
 build-scan/
+# Ресурс версии программ Windows: делает packaging/make_version_info.py при сборке
+/version_info.txt
+/pip-install.log

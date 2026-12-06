@@ -1,3 +1,5 @@
+![LiftOverZ — genomic coordinate liftover between genome assemblies](assets/banner.png)
+
 # LiftOverZ - A fast, standalone, cross-platform graphical tool for lifting over genomic coordinates across genome assembly builds.
 
 ![Python](https://img.shields.io/badge/Language-Python-blue.svg)
@@ -19,7 +21,7 @@ It runs as a single portable executable **without installation** (installation p
 
 ## Screenshot
 
-![Screenshot LiftOverZ](Screenshot.png)
+![Screenshot LiftOverZ](assets/Screenshot.png)
 
 ---
 
@@ -339,7 +341,7 @@ pyinstaller --onefile --noconsole \
 
 ## Скриншот
 
-![Screenshot LiftOverZ](Screenshot.png)
+![Screenshot LiftOverZ](assets/Screenshot.png)
 
 ---
 

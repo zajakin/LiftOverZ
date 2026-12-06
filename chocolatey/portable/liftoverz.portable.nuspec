@@ -12,7 +12,7 @@
     <copyright>2026 Pawel Zayakin</copyright>
     <licenseUrl>https://github.com/zajakin/LiftOverZ/blob/main/LICENSE</licenseUrl>
     <requireLicenseAcceptance>false</requireLicenseAcceptance>
-    <projectSourceUrl>https://github.com/zajakin/LiftOverZ</projectSourceUrl>
+    <projectSourceUrl>https://github.com/zajakin/LiftOverZ/tree/[[TAG]]</projectSourceUrl>
     <docsUrl>https://github.com/zajakin/LiftOverZ/blob/main/README.md</docsUrl>
     <bugTrackerUrl>https://github.com/zajakin/LiftOverZ/issues</bugTrackerUrl>
     <tags>liftoverz liftover genome assembly coordinates vcf bed gff chain hg19 hg38 t2t bioinformatics portable</tags>
@@ -20,7 +20,7 @@
     <description><![CDATA[
 LiftOverZ converts genomic coordinates of VCF, gVCF, BED, GFF/GTF, Wiggle and MAF files between genome assemblies using UCSC chain files. Chain files for common human (hg19, hg38, T2T-CHM13) and mouse assemblies are built in; an optional target FASTA enables strict REF/ALT validation. The mitochondrial reference used by an input file (rCRS, Yoruba, CHM13) is recognised from its data.
 
-![LiftOverZ](https://cdn.jsdelivr.net/gh/zajakin/LiftOverZ@[[TAG]]/Screenshot.png)
+![LiftOverZ](https://cdn.jsdelivr.net/gh/zajakin/LiftOverZ@[[TAG]]/assets/Screenshot.png)
 
 This package puts the two single-file programs of the release into the package folder (no installer, no Start menu entries) and adds the commands `LiftOverZ` (graphical interface) and `LiftOverZ-cli` (command line, e.g. `LiftOverZ-cli -i input.vcf -c hg19ToHg38.over.chain.gz -o output.vcf.gz`). The installer version is the `liftoverz` package.
 

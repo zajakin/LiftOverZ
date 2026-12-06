@@ -47,6 +47,7 @@ jobs:
             data_sep: ';'
             window_flag: --noconsole
             icon_flag: --icon assets/liftoverz.ico
+            version_flag: --version-file version_info.txt
             bin_name: LiftOverZ
 
           # Консольная сборка для CLI/скриптов: exe с --noconsole (GUI-подсистема) не выводит текст в терминал
@@ -58,6 +59,7 @@ jobs:
             data_sep: ';'
             window_flag: --console
             icon_flag: --icon assets/liftoverz.ico
+            version_flag: --version-file version_info.txt
             bin_name: LiftOverZ-cli
 
           - os: ubuntu-latest
@@ -107,7 +109,19 @@ jobs:
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            # PyInstaller из исходников с загрузчиком, собранным здесь же. Готовый загрузчик из PyPI стоит в
+            # огромном числе чужих программ, в том числе вредоносных, и часть антивирусов принимает любую
+            # программу с ним за вредоносную (документация PyInstaller, «Building the Bootloader»).
+            PYINSTALLER_COMPILE_BOOTLOADER=1 pip install --verbose --no-binary pyinstaller -r requirements.txt > pip-install.log 2>&1 \
+              || { tail -n 100 pip-install.log; exit 1; }
+            if ! grep -qF "'install_release' finished successfully" pip-install.log; then
+              echo "::error::The PyInstaller bootloader was not compiled"; tail -n 100 pip-install.log; exit 1
+            fi
+            grep -E "MSVC|Checking for program|install_release" pip-install.log | head -n 20 || true
+          else
+            pip install -r requirements.txt
+          fi
 
       - name: Determine the version (and check it against the release tag)
         run: |
@@ -151,8 +165,13 @@ jobs:
           bash packaging/collect_linux_notices.sh "dist-scan/${{ matrix.bin_name }}" licenses/linux
           rm -rf dist-scan build-scan
 
+      - name: Version information of the Windows program (VERSIONINFO)
+        if: runner.os == 'Windows'
+        # Продукт, версия, автор и copyright в свойствах exe (packaging/make_version_info.py)
+        run: python packaging/make_version_info.py "${{ matrix.bin_name }}.exe" version_info.txt
+
       - name: Build Standalone Executable with PyInstaller
-        run: pyinstaller --onefile ${{ matrix.window_flag }} ${{ matrix.icon_flag }} $PYI_OPTS --name ${{ matrix.bin_name }} liftover_gui.py
+        run: pyinstaller --onefile ${{ matrix.window_flag }} ${{ matrix.icon_flag }} ${{ matrix.version_flag }} $PYI_OPTS --name ${{ matrix.bin_name }} liftover_gui.py
 
       - name: Rename executable for Release
         run: mv ${{ matrix.out_binary }} ${{ matrix.asset_name }}
@@ -290,6 +309,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "LiftOverZ-cli --licenses failed" }
           foreach ($s in 'UCSC Chain Files', 'licenses/THIRD-PARTY-NOTICES.txt', 'PYTHON SOFTWARE FOUNDATION LICENSE') {
             if (-not $lic.Contains($s)) { throw "--licenses lacks: $s" }
+          }
+          # Version information (VERSIONINFO) of both programs
+          foreach ($exe in 'LiftOverZ.exe', 'LiftOverZ-cli.exe') {
+            $vi = (Get-Item (Join-Path $dir $exe)).VersionInfo
+            if ($vi.ProductName -ne 'LiftOverZ' -or $vi.ProductVersion -ne $env:APP_VERSION -or $vi.OriginalFilename -ne $exe) {
+              throw "Unexpected version information of ${exe}: '$($vi.ProductName)' '$($vi.ProductVersion)' '$($vi.OriginalFilename)'"
+            }
           }
           $out = & (Join-Path $dir 'LiftOverZ-cli.exe') --version
           Write-Host $out

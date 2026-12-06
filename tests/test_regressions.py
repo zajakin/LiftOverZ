@@ -811,5 +811,40 @@ class LicenseTests(unittest.TestCase):
                 self.assertEqual(fields(data[key]), fields(value), f"{path.name}: {key}")
 
 
+class WindowsBuildTests(unittest.TestCase):
+    """Программы Windows: собственный загрузчик PyInstaller и ресурс версии (меньше ложных срабатываний антивирусов)."""
+
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location("make_version_info_tested", ROOT / "packaging" / "make_version_info.py")
+        cls.mvi = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.mvi)
+
+    def test_version_tuple(self):
+        self.assertEqual(self.mvi.version_tuple("1.0.3"), (1, 0, 3, 0))
+        self.assertEqual(self.mvi.version_tuple("1.1"), (1, 1, 0, 0))
+        self.assertEqual(self.mvi.version_tuple("2.0.4rc1"), (2, 0, 4, 0))
+        self.assertEqual(self.mvi.app_version(), app.__version__)
+
+    def test_version_info_text(self):
+        import ast
+        for exe in ("LiftOverZ.exe", "LiftOverZ-cli.exe"):
+            text = self.mvi.version_info_text(exe, app.__version__)
+            ast.parse(text)                                   # PyInstaller читает файл через eval
+            self.assertIn(f"StringStruct('ProductVersion', '{app.__version__}')", text)
+            self.assertIn(f"StringStruct('OriginalFilename', '{exe}')", text)
+            self.assertEqual("command line" in text, "-cli" in exe)
+            text.encode("ascii")
+
+    def test_workflow_uses_own_bootloader_and_version_file(self):
+        workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
+        self.assertIn("PYINSTALLER_COMPILE_BOOTLOADER=1", workflow)
+        self.assertIn("--no-binary pyinstaller", workflow)
+        self.assertIn("'install_release' finished successfully", workflow)
+        self.assertEqual(workflow.count("version_flag: --version-file version_info.txt"), 2)   # GUI и консоль
+        self.assertIn("${{ matrix.version_flag }}", workflow)
+        self.assertIn("packaging/make_version_info.py", workflow)
+
+
 if __name__ == "__main__":
     unittest.main()

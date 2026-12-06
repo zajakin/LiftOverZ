@@ -2,6 +2,12 @@
 
 All notable changes to LiftOverZ, newest first. Every version is the tag `vX.Y.Z` of this repository; the downloads are on the [Releases](https://github.com/zajakin/LiftOverZ/releases) page, and the program is described in the [README](README.md).
 
+## [Unreleased]
+
+### Changed
+- Windows programs: the PyInstaller bootloader is compiled during the build instead of using the prebuilt one, and both programs carry version information (product, version, author, copyright), to reduce false positives of antivirus programs; a few VirusTotal engines reported the 1.0.3 installer as malicious.
+- Chocolatey packages: `projectSourceUrl` points to the source code of the release tag.
+
 ## [1.0.3] — 2026-12-03
 
 ### Added
