@@ -62,7 +62,9 @@ jobs:
             version_flag: --version-file version_info.txt
             bin_name: LiftOverZ-cli
 
-          - os: ubuntu-latest
+          # Не ubuntu-latest: пакеты Ubuntu 26.04 собраны под x86-64-v3 (AVX2), и программа с ними падала на старых
+          # процессорах (Illegal instruction). В 24.04 — базовый x86-64; старее система — старее и нужная glibc.
+          - os: ubuntu-24.04
             arch_label: x64
             asset_name: LiftOverZ-linux
             installation_name: LiftOverZ-linux-installation.deb
@@ -163,7 +165,15 @@ jobs:
         run: |
           pyinstaller --onedir --noconfirm --distpath dist-scan --workpath build-scan $PYI_OPTS --name ${{ matrix.bin_name }} liftover_gui.py
           bash packaging/collect_linux_notices.sh "dist-scan/${{ matrix.bin_name }}" licenses/linux
-          rm -rf dist-scan build-scan
+          # Проверка на старом процессоре (эмуляция Core 2: без SSE4, AVX, AVX2): программа с библиотеками
+          # системы сборки должна запускаться и переносить координаты. Onedir работает в одном процессе,
+          # поэтому qemu исполняет и сам Python, и все библиотеки.
+          sudo apt-get install -y qemu-user
+          printf 'chr1\t1000000\t1000100\n' > old-cpu.bed
+          qemu-x86_64 -cpu core2duo "dist-scan/${{ matrix.bin_name }}/${{ matrix.bin_name }}" --version
+          qemu-x86_64 -cpu core2duo "dist-scan/${{ matrix.bin_name }}/${{ matrix.bin_name }}" -i old-cpu.bed -c hg19ToHg38.over.chain.gz -o old-cpu.out.bed
+          grep -q $'^chr1\t1064620\t1064720' old-cpu.out.bed || { echo "::error::The Linux build does not run on an older processor"; exit 1; }
+          rm -rf dist-scan build-scan old-cpu.bed old-cpu.out.bed
 
       - name: Version information of the Windows program (VERSIONINFO)
         if: runner.os == 'Windows'

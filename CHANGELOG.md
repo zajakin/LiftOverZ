@@ -8,6 +8,9 @@ All notable changes to LiftOverZ, newest first. Every version is the tag `vX.Y.Z
 - Windows programs: the PyInstaller bootloader is compiled during the build instead of using the prebuilt one, and both programs carry version information (product, version, author, copyright), to reduce false positives of antivirus programs; a few VirusTotal engines reported the 1.0.3 installer as malicious.
 - Chocolatey packages: `projectSourceUrl` points to the source code of the release tag.
 
+### Fixed
+- The Linux programs are built on Ubuntu 24.04 again. Version 1.0.3 was built on Ubuntu 26.04, whose libraries need a processor with AVX2 (x86-64-v3), and stopped at start with `Illegal instruction` on older processors; CI now also runs the Linux build on an emulated older processor.
+
 ## [1.0.3] — 2026-12-03
 
 ### Added
