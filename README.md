@@ -235,7 +235,7 @@ LiftOverZ fully supports headless execution. If you pass any command-line argume
 * **Linux / macOS:** GitHub release assets do not keep the executable bit — run `chmod +x LiftOverZ-linux` (or `LiftOverZ-macos-*`) once.
 * **macOS:** the binaries and `LiftOverZ.app` are not signed with a developer certificate or notarized. On first launch use right-click -> *Open*, or run `xattr -d com.apple.quarantine LiftOverZ-macos-*` (for the installed app: `xattr -dr com.apple.quarantine /Applications/LiftOverZ.app`).
 * **Windows:** the programs and the installer are not code-signed, so SmartScreen may show a warning: *More info* -> *Run anyway*.
-* **Linux:** the binary and the `.deb` package are built on Ubuntu 24.04 and need a similarly recent glibc (2.39 or newer); on older distributions run from source (`python liftover_gui.py`). Version 1.0.3 was built on Ubuntu 26.04 and needs a processor with AVX2 (Intel Haswell from 2013, AMD from 2015 or newer); on older processors it stops at start with `Illegal instruction` - use a newer version or run from source.
+* **Linux:** the binary and the `.deb` package are built on Ubuntu 24.04 and need a similarly recent glibc (2.39 or newer); on older distributions run from source (`python liftover_gui.py`).
 
 ---
 
@@ -556,7 +556,7 @@ LiftOverZ полностью поддерживает работу в терми
 * **Linux / macOS:** файлы релизов GitHub не сохраняют бит исполнения — один раз выполните `chmod +x LiftOverZ-linux` (или `LiftOverZ-macos-*`).
 * **macOS:** бинарники и `LiftOverZ.app` не подписаны сертификатом разработчика и не нотаризованы. При первом запуске используйте правый клик -> *Открыть* или выполните `xattr -d com.apple.quarantine LiftOverZ-macos-*` (для установленного приложения: `xattr -dr com.apple.quarantine /Applications/LiftOverZ.app`).
 * **Windows:** программы и установщик не подписаны, поэтому SmartScreen может показать предупреждение: *Подробнее* -> *Выполнить в любом случае*.
-* **Linux:** бинарник и пакет `.deb` собраны на Ubuntu 24.04 и требуют достаточно свежей glibc (2.39 и новее); на старых дистрибутивах запускайте из исходников (`python liftover_gui.py`). Версия 1.0.3 собрана на Ubuntu 26.04 и требует процессора с AVX2 (Intel Haswell 2013 года, AMD 2015 года и новее); на более старом процессоре она сразу останавливается с `Illegal instruction` — возьмите более новую версию или запускайте из исходников.
+* **Linux:** бинарник и пакет `.deb` собраны на Ubuntu 24.04 и требуют достаточно свежей glibc (2.39 и новее); на старых дистрибутивах запускайте из исходников (`python liftover_gui.py`).
 
 ---
 

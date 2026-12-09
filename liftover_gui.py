@@ -40,7 +40,7 @@ PROJECT_URL = "https://github.com/zajakin/LiftOverZ"
 UCSC_EULA_FILE = "UCSC-EULA.pdf"
 UCSC_EULA_URL = "https://genome.ucsc.edu/license/EULA.pdf"
 
-__version__ = "1.0.3"
+__version__ = "1.0.4"
 
 
 def detect_system_language():
